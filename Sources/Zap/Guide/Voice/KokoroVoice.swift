@@ -20,20 +20,24 @@ final class KokoroVoice: ObservableObject {
 
     private let manager = KokoroAneManager()
     private var loading: Task<Void, Never>?
+    /// Set once the files are on disk, so a late progress report can't flip the status back.
+    private var modelsOnDisk = false
     private var speaking: Task<Void, Never>?
     private var player: AVAudioPlayer?
 
     private init() {}
 
     /// Downloads the model the first time, then loads it. Does nothing while loading or once ready.
+    /// Shows "Loading" unless files really arrive, so a cached model never looks like a reinstall.
     func prepare() {
         guard loading == nil, status != .ready else { return }
-        status = .downloading(0)
+        status = .loading
         loading = Task {
             do {
                 try await KokoroAneResourceDownloader.ensureModels { progress in
                     Task { @MainActor in KokoroVoice.shared.downloaded(progress.fractionCompleted) }
                 }
+                modelsOnDisk = true
                 status = .loading
                 try await manager.initialize(preloadVoices: [OverlayPreferences.kokoroVoice()])
                 status = .ready
@@ -45,16 +49,24 @@ final class KokoroVoice: ObservableObject {
     }
 
     private func downloaded(_ fraction: Double) {
-        if case .downloading = status { status = .downloading(fraction) }
+        guard !modelsOnDisk else { return }
+        switch status {
+        case .loading, .downloading: status = fraction < 1 ? .downloading(fraction) : .loading
+        default: break
+        }
+    }
+
+    /// A line as WAV audio in the chosen voice, without playing it.
+    func render(_ text: String) async throws -> Data {
+        try await manager.synthesize(text: text, voice: OverlayPreferences.kokoroVoice())
     }
 
     /// Synthesizes off the main thread, then plays. Runs `fallback` instead when Kokoro fails, so speech never goes silent.
     func speak(_ text: String, fallback: @escaping () -> Void) {
         stop()
-        let voice = OverlayPreferences.kokoroVoice()
         speaking = Task {
             do {
-                let wav = try await manager.synthesize(text: text, voice: voice)
+                let wav = try await render(text)
                 try Task.checkCancellation()
                 let player = try AVAudioPlayer(data: wav)
                 guard player.play() else { throw KokoroAneError.audioConversionFailed("The audio could not play.") }
