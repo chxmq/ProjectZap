@@ -513,9 +513,253 @@
         .keys li { align-items: flex-start; }
       }
 
+      /* === "hello" intro, once per session ============================
+         The bolt's outline draws in, charges with the Night Fire gradient,
+         then "hello" resolves under it and the overlay fades into the page.
+         Base styles are the final frame; the keyframes hold the start state. */
+      .zap-intro {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        display: none;
+        place-items: center;
+        background:
+          radial-gradient(60% 50% at 88% -6%, rgba(255, 91, 61, 0.3), transparent 62%),
+          radial-gradient(60% 50% at 6% 106%, rgba(201, 101, 255, 0.24), transparent 62%),
+          linear-gradient(180deg, #1a0a1f 0%, var(--bg-0) 100%);
+        transition:
+          opacity 600ms cubic-bezier(0.22, 0.61, 0.36, 1),
+          transform 600ms cubic-bezier(0.22, 0.61, 0.36, 1),
+          filter 600ms cubic-bezier(0.22, 0.61, 0.36, 1),
+          visibility 0s linear 600ms;
+      }
+      .js .zap-intro { display: grid; }
+      .zap-intro.is-hidden { opacity: 0; transform: scale(1.04); filter: blur(10px); visibility: hidden; pointer-events: none; }
+      .zap-intro__lockup { display: flex; flex-direction: column; align-items: center; gap: clamp(10px, 2vw, 20px); pointer-events: none; }
+      .zap-intro__mark {
+        position: relative;
+        height: clamp(84px, 11vw, 124px);
+        aspect-ratio: 15 / 22;
+        animation: zapKick 600ms cubic-bezier(0.34, 1.56, 0.64, 1) 1300ms both;
+      }
+      .zap-intro__mark::before {
+        content: "";
+        position: absolute;
+        inset: -90%;
+        background: radial-gradient(closest-side, rgba(255, 122, 77, 0.5), rgba(255, 91, 61, 0.16) 55%, transparent);
+        opacity: 0.6;
+        animation: zapPulse 900ms ease-out 1250ms both;
+      }
+      .zap-intro__mark svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+      .zap-intro__outline { filter: drop-shadow(0 0 6px rgba(255, 91, 61, 0.6)); }
+      .zap-intro__track,
+      .zap-intro__draw { fill: none; stroke-width: 0.6; stroke-linejoin: round; stroke-linecap: round; }
+      .zap-intro__track { stroke: rgba(243, 238, 229, 0.12); }
+      /* 60 is just over the bolt path's length (59.04 in viewBox units). */
+      .zap-intro__draw { stroke: url(#zap-intro-fire); stroke-dasharray: 60; animation: zapDraw 800ms cubic-bezier(0.65, 0, 0.35, 1) 100ms both; }
+      .zap-intro__fill { animation: zapCharge 550ms cubic-bezier(0.65, 0, 0.35, 1) 800ms both; }
+      .zap-intro__word {
+        font-family: "Instrument Serif", "Times New Roman", serif;
+        font-style: italic;
+        font-weight: 400;
+        font-size: clamp(64px, 10vw, 140px);
+        line-height: 1;
+        letter-spacing: -0.01em;
+        padding: 0 0.12em 0.06em;
+        background: linear-gradient(135deg, #ffd9b8 0%, #ff7a4d 60%, #c965ff 110%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation: zapHello 750ms cubic-bezier(0.22, 0.61, 0.36, 1) 1250ms both;
+      }
+      @keyframes zapDraw { from { stroke-dashoffset: 60; } to { stroke-dashoffset: 0; } }
+      @keyframes zapCharge { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
+      @keyframes zapPulse {
+        0% { opacity: 0; transform: scale(0.5); }
+        45% { opacity: 1; transform: scale(1.12); }
+        100% { opacity: 0.6; transform: scale(1); }
+      }
+      @keyframes zapKick { 40% { transform: scale(1.07); } }
+      @keyframes zapHello { from { opacity: 0; transform: translateY(14px) scale(0.985); filter: blur(6px); } }
+
+      .zap-intro__skip,
+      .zap-intro__sound-hint {
+        position: absolute;
+        bottom: 28px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 12px;
+        border-radius: 999px;
+        font-family: inherit;
+        font-size: 11px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--ink-faint);
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid rgba(243, 238, 229, 0.16);
+        cursor: pointer;
+        transition: color 200ms ease, border-color 200ms ease, opacity 400ms ease, visibility 0s;
+      }
+      .zap-intro__skip { right: 28px; }
+      .zap-intro__sound-hint { left: 28px; }
+      .zap-intro__skip:hover,
+      .zap-intro__sound-hint:hover { color: var(--ink); border-color: rgba(243, 238, 229, 0.32); }
+      .zap-intro__skip:focus-visible,
+      .zap-intro__sound-hint:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 3px; }
+      .zap-intro__sound-hint svg { width: 13px; height: 13px; }
+      .zap-intro__sound-hint.is-hidden { opacity: 0; visibility: hidden; transition: opacity 400ms ease, visibility 0s linear 400ms; }
+
+      /* Reduced motion: no draw, charge or pulse; the final frame shows briefly, then fades. */
+      @media (prefers-reduced-motion: reduce) {
+        .zap-intro *,
+        .zap-intro *::before { animation: none; }
+        .zap-intro { transition: opacity 300ms ease, visibility 0s linear 300ms; }
+        .zap-intro.is-hidden { transform: none; filter: none; }
+      }
+
     </style>
   </head>
   <body>
+    <!-- "hello" intro, once per session: the Zap bolt draws in and charges, then hello, then the page. -->
+    <div class="zap-intro" id="zapIntro">
+      <div class="zap-intro__lockup" aria-hidden="true">
+        <div class="zap-intro__mark">
+          <svg class="zap-intro__fill" viewBox="-1 -1 15 22" xmlns="http://www.w3.org/2000/svg">
+            <path d="M8.06 0 L0 11.6 L4.94 11.6 L2.6 20 L13 8.4 L8.06 8.4 L10.14 0 Z" fill="url(#zap-intro-fire)" />
+          </svg>
+          <svg class="zap-intro__outline" viewBox="-1 -1 15 22" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="zap-intro-fire" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#ffe2a6" />
+                <stop offset="0.42" stop-color="#ffa45e" />
+                <stop offset="1" stop-color="#ff5b3d" />
+              </linearGradient>
+            </defs>
+            <path class="zap-intro__track" d="M8.06 0 L0 11.6 L4.94 11.6 L2.6 20 L13 8.4 L8.06 8.4 L10.14 0 Z" />
+            <path class="zap-intro__draw" d="M8.06 0 L0 11.6 L4.94 11.6 L2.6 20 L13 8.4 L8.06 8.4 L10.14 0 Z" />
+          </svg>
+        </div>
+        <span class="zap-intro__word" lang="en">hello</span>
+      </div>
+      <button type="button" class="zap-intro__sound-hint" id="zapIntroSoundHint">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M3 10v4h4l5 4V6L7 10H3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+          <path d="M16 9c1.2 1 1.2 5 0 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M19 6c2.5 2 2.5 10 0 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+        Tap for sound
+      </button>
+      <button type="button" class="zap-intro__skip" id="zapIntroSkip" aria-label="Skip intro">Skip</button>
+    </div>
+    <script>
+      // Runs before the rest of the page parses, so a repeat visit in the same session never paints the intro.
+      (function () {
+        const intro = document.getElementById('zapIntro');
+        let seen = false;
+        try { seen = sessionStorage.getItem('zap_intro_shown') === '1'; } catch (e) {}
+        if (seen) { intro.remove(); return; }
+
+        // The old landing page's intro sound, synthesised in WebAudio (no files): a D/A open chord
+        // swelling through a breathing low-pass, plus bell twinkles. Browsers block audio until a
+        // gesture, so it only starts from "Tap for sound", and it releases once the intro is over.
+        const AC = window.AudioContext || window.webkitAudioContext;
+        let ctx = null, master = null, pad = null, soundAt = 0;
+        const quiet = function (fn) { Promise.resolve().then(fn).catch(function () {}); };
+
+        // Re-anchor before ramping: without setValueAtTime some browsers ramp from the param's initial value.
+        function ramp(param, target, secs) {
+          const now = ctx.currentTime;
+          param.cancelScheduledValues(now);
+          param.setValueAtTime(param.value, now);
+          param.linearRampToValueAtTime(target, now + secs);
+        }
+        function twinkle() {
+          if (!ctx) return;
+          const o = ctx.createOscillator(), hp = ctx.createBiquadFilter(), g = ctx.createGain(), now = ctx.currentTime;
+          const scale = [880, 988, 1175, 1318, 1568, 1760, 2093];
+          o.type = 'sine';
+          o.frequency.value = scale[Math.floor(Math.random() * scale.length)] + (Math.random() - 0.5) * 6;
+          hp.type = 'highpass';
+          hp.frequency.value = 600;
+          o.connect(hp); hp.connect(g); g.connect(master);
+          g.gain.setValueAtTime(0, now);
+          g.gain.linearRampToValueAtTime(0.08, now + 0.01);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 1.7);
+          o.start(now);
+          o.stop(now + 1.8);
+        }
+        function startSound() {
+          if (ctx || !AC) return;
+          try {
+            ctx = new AC();
+            master = ctx.createGain();
+            master.gain.value = 0;
+            master.connect(ctx.destination);
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.value = 480;
+            lp.Q.value = 0.6;
+            pad = ctx.createGain();
+            pad.gain.value = 0;
+            lp.connect(pad); pad.connect(master);
+            [73.42, 110.0, 146.83, 220.0].forEach(function (f, i) {
+              const o = ctx.createOscillator(), g = ctx.createGain();
+              o.type = i % 2 === 0 ? 'sine' : 'triangle';
+              o.frequency.value = f;
+              o.detune.value = (Math.random() - 0.5) * 12;
+              g.gain.value = i === 3 ? 0.06 : 0.09;
+              o.connect(g); g.connect(lp);
+              o.start();
+            });
+            const lfo = ctx.createOscillator(), depth = ctx.createGain();
+            lfo.frequency.value = 0.06;
+            depth.gain.value = 160;
+            lfo.connect(depth); depth.connect(lp.frequency);
+            lfo.start();
+            const c = ctx;
+            if (c.state === 'suspended') quiet(function () { return c.resume(); });
+            const now = ctx.currentTime;
+            ramp(master.gain, 0.95, 0.7);
+            ramp(pad.gain, 0.9, 1.6);
+            lp.frequency.setValueAtTime(260, now);
+            lp.frequency.exponentialRampToValueAtTime(1700, now + 5.2);
+            [0.05, 0.55, 1.4, 2.6].forEach(function (t) { setTimeout(twinkle, t * 1000); });
+            soundAt = Date.now();
+          } catch (e) { ctx = null; }
+        }
+        function stopSound(holdMs) {
+          if (!ctx) return;
+          setTimeout(function () {
+            const c = ctx;
+            if (!c) return;
+            ramp(pad.gain, 0, 2.4);
+            setTimeout(function () { ctx = null; quiet(function () { return c.close(); }); }, 2600);
+          }, holdMs);
+        }
+
+        const hint = document.getElementById('zapIntroSoundHint');
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const timer = setTimeout(end, reduce ? 1400 : 2700);
+
+        function end(e) {
+          if (intro.classList.contains('is-hidden')) return;
+          clearTimeout(timer);
+          intro.classList.add('is-hidden');
+          try { sessionStorage.setItem('zap_intro_shown', '1'); } catch (err) {}
+          document.removeEventListener('keydown', onKey);
+          // A natural end lets the swell and its last twinkle land; Skip or Esc releases at once.
+          stopSound(e ? 0 : Math.max(0, soundAt + 2600 - Date.now()));
+        }
+        function onKey(e) { if (e.key === 'Escape') end(e); }
+
+        if (!AC) hint.classList.add('is-hidden');
+        hint.addEventListener('click', function () { hint.classList.add('is-hidden'); startSound(); });
+        document.getElementById('zapIntroSkip').addEventListener('click', end);
+        document.addEventListener('keydown', onKey);
+      })();
+    </script>
+
     <div class="stage">
       <canvas id="stars"></canvas>
       <div class="planet"></div>
