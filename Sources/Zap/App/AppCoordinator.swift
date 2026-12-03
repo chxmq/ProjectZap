@@ -374,7 +374,7 @@ final class AppCoordinator: ObservableObject {
         if let initialTab {
             SettingsWindowHandle.shared.requestedTab = initialTab
         }
-        let host = NSHostingController(rootView: StudySettingsView())
+        let host = NSHostingController(rootView: SettingsView())
         let window = NSWindow(contentViewController: host)
         window.title = "Zap: Settings"
         window.styleMask = [.titled, .closable, .miniaturizable]
