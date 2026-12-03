@@ -528,10 +528,10 @@
           radial-gradient(60% 50% at 6% 106%, rgba(201, 101, 255, 0.24), transparent 62%),
           linear-gradient(180deg, #1a0a1f 0%, var(--bg-0) 100%);
         transition:
-          opacity 600ms cubic-bezier(0.22, 0.61, 0.36, 1),
-          transform 600ms cubic-bezier(0.22, 0.61, 0.36, 1),
-          filter 600ms cubic-bezier(0.22, 0.61, 0.36, 1),
-          visibility 0s linear 600ms;
+          opacity 500ms cubic-bezier(0.22, 0.61, 0.36, 1),
+          transform 500ms cubic-bezier(0.22, 0.61, 0.36, 1),
+          filter 500ms cubic-bezier(0.22, 0.61, 0.36, 1),
+          visibility 0s linear 500ms;
       }
       .js .zap-intro { display: grid; }
       .zap-intro.is-hidden { opacity: 0; transform: scale(1.04); filter: blur(10px); visibility: hidden; pointer-events: none; }
@@ -540,7 +540,7 @@
         position: relative;
         height: clamp(84px, 11vw, 124px);
         aspect-ratio: 15 / 22;
-        animation: zapKick 600ms cubic-bezier(0.34, 1.56, 0.64, 1) 1300ms both;
+        animation: zapKick 700ms cubic-bezier(0.34, 1.56, 0.64, 1) 2950ms both;
       }
       .zap-intro__mark::before {
         content: "";
@@ -548,7 +548,7 @@
         inset: -90%;
         background: radial-gradient(closest-side, rgba(255, 122, 77, 0.5), rgba(255, 91, 61, 0.16) 55%, transparent);
         opacity: 0.6;
-        animation: zapPulse 900ms ease-out 1250ms both;
+        animation: zapPulse 1000ms ease-out 2900ms both;
       }
       .zap-intro__mark svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
       .zap-intro__outline { filter: drop-shadow(0 0 6px rgba(255, 91, 61, 0.6)); }
@@ -556,8 +556,8 @@
       .zap-intro__draw { fill: none; stroke-width: 0.6; stroke-linejoin: round; stroke-linecap: round; }
       .zap-intro__track { stroke: rgba(243, 238, 229, 0.12); }
       /* 60 is just over the bolt path's length (59.04 in viewBox units). */
-      .zap-intro__draw { stroke: url(#zap-intro-fire); stroke-dasharray: 60; animation: zapDraw 800ms cubic-bezier(0.65, 0, 0.35, 1) 100ms both; }
-      .zap-intro__fill { animation: zapCharge 550ms cubic-bezier(0.65, 0, 0.35, 1) 800ms both; }
+      .zap-intro__draw { stroke: url(#zap-intro-fire); stroke-dasharray: 60; animation: zapDraw 1500ms cubic-bezier(0.65, 0, 0.35, 1) 100ms both; }
+      .zap-intro__fill { animation: zapCharge 1400ms cubic-bezier(0.45, 0, 0.25, 1) 1600ms both; }
       .zap-intro__word {
         font-family: "Instrument Serif", "Times New Roman", serif;
         font-style: italic;
@@ -570,7 +570,7 @@
         -webkit-background-clip: text;
         background-clip: text;
         color: transparent;
-        animation: zapHello 750ms cubic-bezier(0.22, 0.61, 0.36, 1) 1250ms both;
+        animation: zapHello 800ms cubic-bezier(0.22, 0.61, 0.36, 1) 3000ms both;
       }
       @keyframes zapDraw { from { stroke-dashoffset: 60; } to { stroke-dashoffset: 0; } }
       @keyframes zapCharge { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
@@ -608,6 +608,8 @@
       .zap-intro__skip:focus-visible,
       .zap-intro__sound-hint:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 3px; }
       .zap-intro__sound-hint svg { width: 13px; height: 13px; }
+      .zap-intro__x, .zap-intro__sound-hint.is-muted .zap-intro__wave { display: none; }
+      .zap-intro__sound-hint.is-muted .zap-intro__x { display: inline; }
       .zap-intro__sound-hint.is-hidden { opacity: 0; visibility: hidden; transition: opacity 400ms ease, visibility 0s linear 400ms; }
 
       /* Reduced motion: no draw, charge or pulse; the final frame shows briefly, then fades. */
@@ -642,13 +644,14 @@
         </div>
         <span class="zap-intro__word" lang="en">hello</span>
       </div>
-      <button type="button" class="zap-intro__sound-hint" id="zapIntroSoundHint">
+      <button type="button" class="zap-intro__sound-hint is-muted" id="zapIntroSoundHint">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path d="M3 10v4h4l5 4V6L7 10H3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-          <path d="M16 9c1.2 1 1.2 5 0 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-          <path d="M19 6c2.5 2 2.5 10 0 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          <path class="zap-intro__wave" d="M16 9c1.2 1 1.2 5 0 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          <path class="zap-intro__wave" d="M19 6c2.5 2 2.5 10 0 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          <path class="zap-intro__x" d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
         </svg>
-        Tap for sound
+        <span>Tap for sound</span>
       </button>
       <button type="button" class="zap-intro__skip" id="zapIntroSkip" aria-label="Skip intro">Skip</button>
     </div>
@@ -661,10 +664,15 @@
         if (seen) { intro.remove(); return; }
 
         // The old landing page's intro sound, synthesised in WebAudio (no files): a D/A open chord
-        // swelling through a breathing low-pass, plus bell twinkles. Browsers block audio until a
-        // gesture, so it only starts from "Tap for sound", and it releases once the intro is over.
+        // swelling through a breathing low-pass, plus bell twinkles, stretched over the 5 s intro.
+        // It starts on load. Where the browser blocks audio until a gesture, the first tap, click or
+        // key anywhere starts it, in step with however far the intro has got.
         const AC = window.AudioContext || window.webkitAudioContext;
-        let ctx = null, master = null, pad = null, soundAt = 0;
+        const hint = document.getElementById('zapIntroSoundHint');
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const t0 = performance.now();
+        const GESTURES = ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'keydown'];
+        let ctx = null, master = null, pad = null, lp = null, started = false, muted = false, over = false;
         const quiet = function (fn) { Promise.resolve().then(fn).catch(function () {}); };
 
         // Re-anchor before ramping: without setValueAtTime some browsers ramp from the param's initial value.
@@ -689,14 +697,14 @@
           o.start(now);
           o.stop(now + 1.8);
         }
-        function startSound() {
+        function build() {
           if (ctx || !AC) return;
           try {
             ctx = new AC();
             master = ctx.createGain();
             master.gain.value = 0;
             master.connect(ctx.destination);
-            const lp = ctx.createBiquadFilter();
+            lp = ctx.createBiquadFilter();
             lp.type = 'lowpass';
             lp.frequency.value = 480;
             lp.Q.value = 0.6;
@@ -717,46 +725,71 @@
             depth.gain.value = 160;
             lfo.connect(depth); depth.connect(lp.frequency);
             lfo.start();
-            const c = ctx;
-            if (c.state === 'suspended') quiet(function () { return c.resume(); });
-            const now = ctx.currentTime;
-            ramp(master.gain, 0.95, 0.7);
-            ramp(pad.gain, 0.9, 1.6);
-            lp.frequency.setValueAtTime(260, now);
-            lp.frequency.exponentialRampToValueAtTime(1700, now + 5.2);
-            [0.05, 0.55, 1.4, 2.6].forEach(function (t) { setTimeout(twinkle, t * 1000); });
-            soundAt = Date.now();
+            ctx.onstatechange = begin;
           } catch (e) { ctx = null; }
         }
-        function stopSound(holdMs) {
-          if (!ctx) return;
-          setTimeout(function () {
-            const c = ctx;
-            if (!c) return;
-            ramp(pad.gain, 0, 2.4);
-            setTimeout(function () { ctx = null; quiet(function () { return c.close(); }); }, 2600);
-          }, holdMs);
+        function wake() {
+          build();
+          if (!ctx || over) return;
+          const c = ctx;
+          quiet(function () { return c.resume(); });
+          begin();
+        }
+        // Runs once the context is actually playing; schedules from the intro's current moment.
+        function begin() {
+          if (started || over || !ctx || ctx.state !== 'running') return;
+          started = true;
+          stopListening();
+          const at = (performance.now() - t0) / 1000, now = ctx.currentTime;
+          ramp(master.gain, 0.95, 0.5);
+          ramp(pad.gain, 0.9, Math.max(0.5, 3 - at)); // the swell peaks as the bolt finishes charging
+          lp.frequency.setValueAtTime(260 * Math.pow(1700 / 260, Math.min(at, 5) / 5), now);
+          lp.frequency.exponentialRampToValueAtTime(1700, now + Math.max(0.1, 5 - at));
+          // Twinkles on the draw, the charge, the full bolt and the flare.
+          [0.1, 1.6, 3.0, 3.4].forEach(function (t) { if (t >= at) setTimeout(twinkle, (t - at) * 1000); });
+          setLabel();
+        }
+        function setLabel() {
+          hint.querySelector('span').textContent = !started ? 'Tap for sound' : muted ? 'Unmute' : 'Mute';
+          hint.classList.toggle('is-muted', muted || !started);
+        }
+        // The intro's own buttons handle their own taps, so a tap on Mute or Skip never starts the sound first.
+        function onGesture(e) { if (!(e.target.closest && e.target.closest('.zap-intro button'))) wake(); }
+        function stopListening() {
+          GESTURES.forEach(function (ev) { window.removeEventListener(ev, onGesture, true); });
         }
 
-        const hint = document.getElementById('zapIntroSoundHint');
-        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const timer = setTimeout(end, reduce ? 1400 : 2700);
+        const timer = setTimeout(end, reduce ? 1400 : 4500);
 
         function end(e) {
-          if (intro.classList.contains('is-hidden')) return;
+          if (over) return;
+          over = true;
           clearTimeout(timer);
           intro.classList.add('is-hidden');
           try { sessionStorage.setItem('zap_intro_shown', '1'); } catch (err) {}
           document.removeEventListener('keydown', onKey);
-          // A natural end lets the swell and its last twinkle land; Skip or Esc releases at once.
-          stopSound(e ? 0 : Math.max(0, soundAt + 2600 - Date.now()));
+          stopListening();
+          if (!ctx) return;
+          // Fades with the overlay; Skip or Esc cuts it short.
+          const c = ctx, fade = e ? 0.4 : 1.2;
+          if (started) ramp(master.gain, 0, fade);
+          setTimeout(function () { ctx = null; quiet(function () { return c.close(); }); }, started ? fade * 1000 + 100 : 0);
         }
         function onKey(e) { if (e.key === 'Escape') end(e); }
 
-        if (!AC) hint.classList.add('is-hidden');
-        hint.addEventListener('click', function () { hint.classList.add('is-hidden'); startSound(); });
+        hint.addEventListener('click', function () {
+          if (!started) return wake();
+          muted = !muted;
+          ramp(master.gain, muted ? 0 : 0.95, 0.25);
+          setLabel();
+        });
         document.getElementById('zapIntroSkip').addEventListener('click', end);
         document.addEventListener('keydown', onKey);
+        if (!AC) hint.classList.add('is-hidden');
+        else if (!reduce) { // reduced motion: sound only from the button, as before
+          GESTURES.forEach(function (ev) { window.addEventListener(ev, onGesture, { capture: true, passive: true }); });
+          wake();
+        }
       })();
     </script>
 
