@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Combine
 
 /// The one place Zap is used: what the notch panel shows and where a request goes.
 /// Questions go to the screen tutor (AnswerSession), tasks to the guide engine.
@@ -18,24 +19,32 @@ final class NotchModel: ObservableObject {
 
     let session = AnswerSession()
 
+    private var historyChanges: AnyCancellable?
+
     private init() {
-        NotificationCenter.default.addObserver(forName: .zapGuideFinished, object: nil, queue: .main) { [weak self] note in
-            MainActor.assumeIsolated { self?.recordGuide(note) }
+        NotificationCenter.default.addObserver(forName: .zapGuideStarted, object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated { self?.recordGuide(note, finished: false) }
         }
+        NotificationCenter.default.addObserver(forName: .zapGuideFinished, object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated { self?.recordGuide(note, finished: true) }
+        }
+        // History and Recent read the store through this model, so its changes must redraw them.
+        historyChanges = session.store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
     /// The answer a guide was started from, and the task it planned, so the finished guide takes its place in History.
     private var guideOrigin: (entry: UUID, task: String)?
 
-    /// A finished guide joins History; a try-first run is graded (no pointing needed means remembered).
-    private func recordGuide(_ note: Notification) {
+    /// A guide joins History when it starts and is updated when it ends; a finished try-first run is
+    /// graded (no pointing needed means remembered).
+    private func recordGuide(_ note: Notification, finished: Bool) {
         guard let info = note.userInfo, let task = info["task"] as? String,
               let steps = info["steps"] as? [String], !steps.isEmpty else { return }
         let origin = guideOrigin?.task == task ? guideOrigin?.entry : nil
         guideOrigin = nil
         session.store.recordGuide(task: task, app: (info["app"] as? String) ?? "", steps: steps, from: origin,
-                                  tested: (info["fade"] as? String) == GuideFade.tryFirst.rawValue,
-                                  helped: (info["helped"] as? Bool) ?? true)
+                                  tested: finished && (info["fade"] as? String) == GuideFade.tryFirst.rawValue,
+                                  helped: (info["helped"] as? Bool) ?? true, finished: finished)
     }
 
     /// A line Zap once put in an overhead banner, now shown in the notch.

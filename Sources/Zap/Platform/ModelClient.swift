@@ -148,6 +148,7 @@ enum ModelClient {
                     if includeOptional, ModelRequest.rejectsOptionalField(status: status, body: data) { continue }
                     guard (200..<300).contains(status) else {
                         lastError = ZapError(LLMErrorParsing.friendlyMessage(from: data, status: status))
+                        DebugLogger.log("MODEL", "\(job) \(provider.rawValue)/\(model) failed \(status): \(String(decoding: data.prefix(300), as: UTF8.self))")
                         if status == 401 || status == 403 { throw lastError }
                         break
                     }
@@ -163,6 +164,7 @@ enum ModelClient {
                     lastError = ZapError("Zap couldn't reach \(provider.displayName) at \(url.host ?? url.absoluteString). Is it running? (\(error.localizedDescription))")
                     break
                 } catch {
+                    DebugLogger.log("MODEL", "\(job) \(provider.rawValue)/\(model) failed: \(error.localizedDescription)")
                     lastError = error
                     break
                 }

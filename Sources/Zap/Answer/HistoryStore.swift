@@ -56,14 +56,19 @@ final class HistoryStore: ObservableObject {
         save()
     }
 
-    /// A finished guide keeps one entry per task: it updates the task's earlier entry, or takes over
-    /// the answer it was started from ("Show me on screen"), so one request never leaves two entries.
-    func recordGuide(task: String, app: String, steps: [String], from answer: UUID?, tested: Bool, helped: Bool) {
+    /// A guide keeps one entry per task: it updates the task's earlier entry, or takes over the answer
+    /// it was started from ("Show me on screen"), so one request never leaves two entries. Called when
+    /// the guide starts (so a stopped guide still shows) and again when it finishes.
+    func recordGuide(task: String, app: String, steps: [String], from answer: UUID?, tested: Bool, helped: Bool,
+                     finished: Bool = true) {
         guard let first = steps.first else { return }
         let key = GuideMemory.taskKey(task)
         let origin = entries.first { $0.id == answer && $0.steps == nil }
         if var entry = entries.first(where: { $0.steps != nil && GuideMemory.taskKey($0.question) == key }) {
             entry.steps = steps
+            // Doing a task again brings it back to the top.
+            if !finished { entry.date = Date() }
+            if finished { entry.solved = true }
             if tested { entry.review(correct: !helped) }
             if let origin { delete(origin) }
             upsert(entry)
@@ -71,7 +76,8 @@ final class HistoryStore: ObservableObject {
             var entry = origin ?? HistoryEntry(app: app, topic: task, question: task, nudge: first)
             entry.question = task
             entry.steps = steps
-            entry.solved = true
+            entry.date = Date()
+            entry.solved = finished
             upsert(entry)
         }
     }

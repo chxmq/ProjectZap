@@ -99,6 +99,9 @@ final class GuidanceEngine: ObservableObject {
         stepCount = plan.steps.count
         taskName = plan.task
         planTitle = plan.title
+        NotificationCenter.default.post(name: .zapGuideStarted, object: nil, userInfo: [
+            "task": plan.task, "app": plan.app, "steps": plan.steps.map(\.instruction),
+        ])
         fade = LearnerProgress.fade(afterCompletions: LearnerProgress.completions(of: plan.task))
         helpShown = false
         if fade == .tryFirst {

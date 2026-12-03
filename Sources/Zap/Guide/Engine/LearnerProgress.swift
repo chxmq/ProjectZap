@@ -43,4 +43,6 @@ enum LearnerProgress {
 extension Notification.Name {
     /// Posted when a guide finishes. userInfo: task, app, steps ([String]), fade (GuideFade raw), helped (Bool).
     static let zapGuideFinished = Notification.Name("zap.guideFinished")
+    /// Posted when a guide starts, so History shows it even if it is stopped. userInfo: task, app, steps.
+    static let zapGuideStarted = Notification.Name("zap.guideStarted")
 }

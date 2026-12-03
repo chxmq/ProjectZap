@@ -159,6 +159,34 @@ final class GuideTests: XCTestCase {
         XCTAssertEqual(HistoryStore.deduped([asked, walked, other]).map(\.id), [walked.id, other.id])
     }
 
+    @MainActor
+    func testAGuideShowsInHistoryWhenItStartsEvenIfItIsStopped() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HistoryStore(folder: folder)
+        var old = HistoryEntry(app: "Chrome", topic: "t", question: "Get a Gemini API key", nudge: "n")
+        old.steps = ["Open AI Studio"]
+        old.date = Date(timeIntervalSinceNow: -86_400)
+        store.upsert(old)
+        store.upsert(HistoryEntry(app: "Finder", topic: "t", question: "what is this?", nudge: "n"))
+
+        store.recordGuide(task: "Make a new folder", app: "Finder", steps: ["Click File"], from: nil,
+                          tested: false, helped: true, finished: false)
+        let started = store.entries.first { $0.question == "Make a new folder" }
+        XCTAssertNotNil(started, "a stopped guide is still in History")
+        XCTAssertEqual(started?.solved, false)
+
+        store.recordGuide(task: "Make a new folder", app: "Finder", steps: ["Click File", "Click New Folder"], from: nil,
+                          tested: false, helped: true, finished: true)
+        XCTAssertEqual(store.entries.filter { $0.question == "Make a new folder" }.count, 1)
+        XCTAssertEqual(store.entries.first { $0.question == "Make a new folder" }?.solved, true)
+
+        store.recordGuide(task: "get a gemini api key", app: "Chrome", steps: ["Open AI Studio"], from: nil,
+                          tested: false, helped: true, finished: false)
+        let newest = store.entries.max { $0.date < $1.date }
+        XCTAssertEqual(newest?.id, old.id, "running an old task again brings it to the top")
+    }
+
     func testPlansLearnedUnderOlderRulesAreNotReplayedButLabelsStay() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
