@@ -22,6 +22,9 @@ final class NotchTests: XCTestCase {
         XCTAssertEqual(status("Listening… keep holding the right ⌘ key and speak, then let go"),
                        .progress(label: "Listening", text: "Listening… keep holding the right ⌘ key and speak, then let go"))
         XCTAssertEqual(status("Got it, thinking…"), .progress(label: "Thinking", text: "Got it, thinking…"))
+        // Push-to-talk's own wording: what VoiceCommandEngine sends today.
+        XCTAssertEqual(status("Listening…"), .progress(label: "Listening", text: "Listening…"))
+        XCTAssertEqual(status("Got it"), .progress(label: "Thinking", text: "Got it"))
         XCTAssertEqual(status("One question first: which folder?"), .message("One question first: which folder?"))
         XCTAssertEqual(status("I didn't catch that. Hold the right ⌘ key and try again."),
                        .message("I didn't catch that. Hold the right ⌘ key and try again."))

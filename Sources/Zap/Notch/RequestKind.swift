@@ -113,7 +113,7 @@ enum NotchStatus: Equatable {
             self = .step
             return
         }
-        let busy = [("Planning", "Planning"), ("Listening", "Listening"), ("Got it, thinking", "Thinking")]
+        let busy = [("Planning", "Planning"), ("Listening", "Listening"), ("Got it", "Thinking")]
         if let (_, label) = busy.first(where: { text.hasPrefix($0.0) }) {
             self = .progress(label: label, text: text)
         } else {
