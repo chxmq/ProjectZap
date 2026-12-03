@@ -10,3 +10,6 @@ Package.resolved
 *.dmg
 Sources/Zap/Resources/Zap.icns
 __pycache__/
+
+# Built by scripts/package-dmg.sh; not committed.
+site/downloads/

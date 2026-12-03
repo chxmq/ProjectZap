@@ -133,7 +133,8 @@ Sources/Zap/
   Theme/            colours and shared components
   Resources/        entitlements and app icon
 Tests/ZapTests/     unit tests: answers, guide, hotkeys, notch rendering
-scripts/            build, signing and icon scripts
+scripts/            build, signing, icon and DMG packaging scripts
+site/               the Zap website (site/downloads/Zap.dmg comes from scripts/package-dmg.sh)
 assets/             brand artwork
 demo/               a short Python exercise with an off-by-one bug, to try Zap on
 ```

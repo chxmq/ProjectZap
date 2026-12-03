@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="en">
+  <script>document.documentElement.classList.add("js")</script>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Zap — Show AI what you mean</title>
+    <meta
+      name="description"
+      content="Zap lives in your Mac&rsquo;s notch. Ask about anything on your screen, or say what you want to do, and Zap points at the exact spot and walks you through it."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg-0: #060309;
+        --bg-1: #0a0612;
+        --ink: #f3eee5;
+        --ink-soft: rgba(243, 238, 229, 0.7);
+        --ink-faint: rgba(243, 238, 229, 0.45);
+        --accent: #ff5b3d;
+        --accent-2: #ffa45e;
+        --plasma: #c965ff;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; overflow-x: hidden; }
+      html { scroll-behavior: smooth; }
+      body {
+        font-family: "Inter", -apple-system, system-ui, sans-serif;
+        background: var(--bg-0);
+        color: var(--ink);
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+      }
+      .serif { font-family: "Instrument Serif", "Times New Roman", serif; font-style: italic; }
+
+      /* === Cinematic background ===================================== */
+      .stage {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 115vh;
+        z-index: 0;
+        overflow: hidden;
+        background:
+          radial-gradient(120% 60% at 50% 110%, rgba(255, 91, 61, 0.55) 0%, rgba(255, 91, 61, 0.18) 25%, transparent 55%),
+          radial-gradient(80% 60% at 50% 130%, rgba(201, 101, 255, 0.45) 0%, transparent 55%),
+          radial-gradient(60% 50% at 85% 10%, rgba(255, 164, 94, 0.18), transparent 60%),
+          linear-gradient(180deg, #050309 0%, #0a0512 60%, #1a0a1f 100%);
+      }
+      .stage::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(1px 1px at 22% 18%, rgba(255, 255, 255, 0.7), transparent 50%),
+          radial-gradient(1px 1px at 71% 14%, rgba(255, 255, 255, 0.55), transparent 50%),
+          radial-gradient(1.5px 1.5px at 42% 27%, rgba(255, 255, 255, 0.85), transparent 50%),
+          radial-gradient(1px 1px at 88% 33%, rgba(255, 255, 255, 0.6), transparent 50%),
+          radial-gradient(1px 1px at 12% 41%, rgba(255, 255, 255, 0.5), transparent 50%),
+          radial-gradient(1px 1px at 60% 47%, rgba(255, 255, 255, 0.5), transparent 50%);
+        opacity: 0.85;
+        animation: twinkle 8s ease-in-out infinite alternate;
+      }
+      @keyframes twinkle {
+        0% { opacity: 0.6; }
+        100% { opacity: 1; }
+      }
+      canvas#stars {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0.85;
+      }
+
+      /* The planet on the horizon */
+      .planet {
+        position: absolute;
+        left: 50%;
+        bottom: -46vw;
+        transform: translateX(-50%);
+        width: 78vw;
+        height: 78vw;
+        max-width: 1100px;
+        max-height: 1100px;
+        border-radius: 50%;
+        background:
+          radial-gradient(circle at 32% 28%, #fff5e8 0%, #ffb781 15%, #ff5b3d 35%, #6e1c1c 60%, #220609 80%);
+        box-shadow:
+          inset -40px -120px 220px rgba(0, 0, 0, 0.85),
+          inset 0 0 80px rgba(255, 200, 130, 0.25),
+          0 0 160px rgba(255, 92, 61, 0.45),
+          0 0 320px rgba(201, 101, 255, 0.25);
+        filter: saturate(1.05);
+      }
+      .planet::after {
+        content: "";
+        position: absolute;
+        inset: 4%;
+        border-radius: 50%;
+        background:
+          radial-gradient(circle at 70% 70%, rgba(0, 0, 0, 0.6), transparent 50%),
+          radial-gradient(2px 2px at 30% 40%, rgba(255, 255, 255, 0.18), transparent 50%),
+          radial-gradient(3px 3px at 55% 25%, rgba(255, 255, 255, 0.12), transparent 50%),
+          radial-gradient(4px 4px at 60% 60%, rgba(255, 255, 255, 0.1), transparent 50%);
+        mix-blend-mode: overlay;
+      }
+      .planet-glow {
+        position: absolute;
+        left: 50%;
+        bottom: -28vw;
+        transform: translateX(-50%);
+        width: 100vw;
+        height: 26vw;
+        background: radial-gradient(50% 100% at 50% 100%, rgba(255, 200, 130, 0.45), transparent 70%);
+        filter: blur(40px);
+        pointer-events: none;
+      }
+      .horizon-fog {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 45vh;
+        background: linear-gradient(180deg, transparent 0%, rgba(6, 3, 9, 0.6) 35%, rgba(6, 3, 9, 0.95) 75%, var(--bg-0) 100%);
+      }
+
+      /* Subtle film grain */
+      .grain {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 1;
+        opacity: 0.07;
+        mix-blend-mode: overlay;
+        background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+      }
+
+      /* === Layout ===================================================== */
+      .shell {
+        position: relative;
+        z-index: 2;
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 28px 28px 120px;
+      }
+      nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        max-width: 880px;
+        margin: 0 auto;
+        padding: 8px 8px 8px 18px;
+        border: 1px solid rgba(243, 238, 229, 0.1);
+        border-radius: 100px;
+        backdrop-filter: blur(14px);
+        background: rgba(15, 8, 18, 0.55);
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+      }
+      nav .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-weight: 700;
+        letter-spacing: -0.014em;
+        font-size: 21px;
+        text-decoration: none;
+        color: var(--ink);
+      }
+      nav .brand .bolt {
+        width: 13px;
+        height: 20px;
+        filter: drop-shadow(0 1px 5px rgba(255, 91, 61, 0.5));
+      }
+      nav .brand .name {
+        color: var(--ink);
+      }
+      nav .links {
+        display: flex;
+        gap: 22px;
+        font-size: 14px;
+        color: var(--ink-soft);
+      }
+      nav a { color: inherit; text-decoration: none; }
+      nav a:hover { color: var(--ink); }
+      nav .icon-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 8px 14px;
+        border-radius: 100px;
+        color: var(--ink-soft);
+        border: 1px solid rgba(243, 238, 229, 0.1);
+        background: rgba(255, 255, 255, 0.02);
+        font-size: 13px;
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
+        transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+      }
+      nav .icon-link:hover {
+        color: var(--ink);
+        border-color: rgba(243, 238, 229, 0.24);
+        background: rgba(255, 255, 255, 0.06);
+      }
+      nav .icon-link svg { width: 15px; height: 15px; }
+      nav .right {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      nav .cta {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 9px 16px;
+        border-radius: 100px;
+        background: var(--ink);
+        color: #1a0810;
+        font-weight: 700;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+      nav .cta svg { width: 13px; height: 16px; }
+
+      .hero {
+        padding: 120px 0 60px;
+        text-align: center;
+        position: relative;
+      }
+
+      h1 {
+        font-size: clamp(54px, 8vw, 124px);
+        font-weight: 800;
+        letter-spacing: -0.04em;
+        line-height: 0.94;
+        margin: 0 0 22px;
+      }
+      h1 .glow {
+        background: linear-gradient(135deg, #ffd9b8 0%, #ff7a4d 60%, #c965ff 110%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        text-shadow: 0 0 60px rgba(255, 122, 77, 0.35);
+      }
+      h1 .ital { font-style: italic; font-family: "Instrument Serif", serif; font-weight: 400; }
+
+      .lede {
+        max-width: 640px;
+        margin: 0 auto 36px;
+        font-size: 18px;
+        color: var(--ink-soft);
+      }
+
+      .ctas {
+        display: inline-flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 16px 22px;
+        border-radius: 14px;
+        font-weight: 700;
+        font-size: 15px;
+        text-decoration: none;
+        border: 1px solid rgba(243, 238, 229, 0.14);
+        color: var(--ink);
+        background: rgba(15, 8, 18, 0.6);
+        backdrop-filter: blur(10px);
+        transition: transform 0.2s ease, border-color 0.2s ease;
+      }
+      .btn:hover { transform: translateY(-2px); border-color: rgba(243, 238, 229, 0.32); }
+      .btn.primary {
+        color: #1a0610;
+        background: linear-gradient(135deg, #ffd9b8, #ff7a4d 70%);
+        border-color: transparent;
+        box-shadow: 0 12px 40px rgba(255, 122, 77, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+      }
+      .btn small { font-weight: 500; opacity: 0.75; font-size: 12px; }
+
+      .meta {
+        margin-top: 22px;
+        font-size: 13px;
+        color: var(--ink-faint);
+      }
+
+      .pulse-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #ff5b3d;
+        animation: blink 1.2s ease-in-out infinite;
+      }
+      @keyframes blink {
+        0%, 100% { opacity: 0.4; transform: scale(0.85); }
+        50% { opacity: 1; transform: scale(1.1); }
+      }
+
+      /* === Works-with logo wall ====================================== */
+      .works-with {
+        margin: 80px 0 40px;
+        padding: 36px 0;
+        text-align: center;
+        border-top: 1px solid rgba(243, 238, 229, 0.06);
+        border-bottom: 1px solid rgba(243, 238, 229, 0.06);
+      }
+      .works-with p {
+        margin: 0 0 24px;
+        color: var(--ink-faint);
+        font-size: 12px;
+        letter-spacing: 0.36em;
+        text-transform: uppercase;
+      }
+
+      @keyframes glow {
+        from { box-shadow: 0 0 0 0 rgba(255, 122, 77, 0.3); }
+        to { box-shadow: 0 0 30px 0 rgba(255, 122, 77, 0.4); }
+      }
+
+      /* === Sections ================================================== */
+      section { position: relative; z-index: 2; padding: 100px 0; }
+
+      h2 {
+        font-size: clamp(36px, 5vw, 60px);
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        line-height: 1;
+        margin: 0 0 18px;
+      }
+      h2 .ital { font-family: "Instrument Serif", serif; font-style: italic; font-weight: 400; }
+
+      .grid-3 {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 18px;
+        margin-top: 44px;
+      }
+      .card {
+        position: relative;
+        padding: 22px;
+        border-radius: 20px;
+        border: 1px solid rgba(243, 238, 229, 0.1);
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.01));
+        backdrop-filter: blur(18px);
+        overflow: hidden;
+      }
+      .card::before {
+        content: "";
+        position: absolute;
+        inset: -2px;
+        background: radial-gradient(40% 60% at 30% 0%, rgba(255, 122, 77, 0.15), transparent 60%);
+        pointer-events: none;
+      }
+
+      .card h3 { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 8px; }
+      .card p { color: var(--ink-soft); font-size: 14px; margin: 0; }
+
+      .install {
+        margin-top: 60px;
+        padding: 32px;
+        border-radius: 24px;
+        border: 1px solid rgba(243, 238, 229, 0.12);
+        background:
+          linear-gradient(180deg, rgba(255, 91, 61, 0.06), rgba(201, 101, 255, 0.04)),
+          rgba(11, 6, 14, 0.75);
+        backdrop-filter: blur(20px);
+      }
+      .install h3 { font-size: 20px; margin: 0 0 14px; font-weight: 700; }
+      .install ol { margin: 0; padding-left: 20px; color: var(--ink-soft); }
+      .install ol li { margin-bottom: 10px; line-height: 1.55; }
+      .install code {
+        background: rgba(255, 255, 255, 0.07);
+        padding: 2px 6px;
+        border-radius: 6px;
+        font-family: ui-monospace, "SF Mono", Menlo, monospace;
+        font-size: 13px;
+      }
+
+      
+      
+      .download-row {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 14px;
+        padding: 10px 16px;
+        border-radius: 100px;
+        background: rgba(255, 122, 77, 0.12);
+        border: 1px solid rgba(255, 122, 77, 0.3);
+        color: var(--ink);
+        text-decoration: none;
+        font-size: 13px;
+        font-weight: 600;
+        transition: background 0.2s ease;
+      }
+      .download-row:hover { background: rgba(255, 122, 77, 0.22); }
+      .download-row svg { width: 14px; height: 16px; }
+      .note {
+        margin: 14px 0 0;
+        font-size: 13px;
+        color: var(--ink-faint);
+      }
+
+      footer {
+        margin-top: 80px;
+        padding: 40px 0 24px;
+        border-top: 1px solid rgba(243, 238, 229, 0.08);
+        font-size: 13px;
+        color: var(--ink-faint);
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 16px;
+      }
+      footer a { color: var(--ink-soft); text-decoration: none; }
+      footer a:hover { color: var(--ink); }
+
+      @media (max-width: 860px) {
+        .grid-3 { grid-template-columns: 1fr; }
+        .hero { padding: 80px 0 30px; }
+        nav { max-width: 100%; padding: 6px 6px 6px 14px; }
+        nav .links { display: none; }
+        nav .brand { font-size: 16px; }
+        nav .cta { padding: 8px 12px; font-size: 12px; }
+        .apps { gap: 10px; }
+
+      }
+
+      /* Scroll reveal */
+      /* Content is visible without JavaScript; the script opts sections into the reveal. */
+      .js .reveal { opacity: 0; transform: translateY(24px); transition: opacity 0.8s cubic-bezier(.16,1,.3,1), transform 0.8s cubic-bezier(.16,1,.3,1); }
+      .js .reveal.in { opacity: 1; transform: none; }
+
+      /* === Added for the notch-based Zap ============================== */
+      ::selection { background: rgba(255, 91, 61, 0.45); color: #fff; }
+      a:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 3px; border-radius: 14px; }
+      .lede.hi { font-size: 16px; color: var(--ink-soft); margin-top: -18px; }
+      .section-lede { max-width: 640px; color: var(--ink-soft); margin: 0; font-size: 17px; }
+
+      .works-with { text-align: center; }
+      .apps { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 12px; margin: 18px 0 0; padding: 0; list-style: none; }
+      .apps li { padding: 8px 14px; border-radius: 100px; font-size: 14px; color: var(--ink-soft);
+        border: 1px solid rgba(243, 238, 229, 0.12); background: rgba(15, 8, 18, 0.5); backdrop-filter: blur(10px); }
+
+      .card .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 10px; vertical-align: 3px; }
+      .dot.ask { background: var(--plasma); box-shadow: 0 0 12px rgba(201, 101, 255, 0.6); }
+      .dot.task { background: #6ee7b7; box-shadow: 0 0 12px rgba(110, 231, 183, 0.55); }
+      .dot.learn { background: var(--accent-2); box-shadow: 0 0 12px rgba(255, 164, 94, 0.6); }
+
+      /* A drawing of the real notch panel, in the app's own colours. */
+      .mock { position: relative; max-width: 980px; height: 470px; margin: 44px auto 0; border-radius: 22px; overflow: hidden;
+        border: 1px solid rgba(243, 238, 229, 0.12);
+        background: linear-gradient(165deg, #3f4a55 0%, #2a323b 55%, #20262d 100%);
+        box-shadow: 0 40px 90px rgba(0, 0, 0, 0.55); }
+      .mock .menubar { position: absolute; inset: 0 0 auto 0; height: 30px; background: rgba(236, 236, 240, 0.86);
+        display: flex; align-items: center; gap: 20px; padding-left: 20px; font-size: 13px; font-weight: 500; color: #1b1b1d; }
+      .mock .menubar b { font-weight: 700; }
+      .mock .ring { position: absolute; left: 86px; top: 3px; width: 44px; height: 24px; border: 2.5px solid var(--accent);
+        border-radius: 7px; background: rgba(255, 91, 61, 0.1); box-shadow: 0 0 10px rgba(255, 91, 61, 0.6); }
+      .mock .tag { position: absolute; left: 64px; top: 40px; padding: 6px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+        background: linear-gradient(180deg, #0a0612, #060309); border: 1px solid rgba(255, 255, 255, 0.14); color: var(--ink); }
+      .mock .window { position: absolute; left: 90px; right: 90px; top: 210px; bottom: -20px; border-radius: 12px; background: #f5f5f7;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); }
+      .mock .window i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin: 16px 0 0 8px; background: #ff5f57; }
+      .mock .window i:nth-child(1) { margin-left: 16px; } .mock .window i:nth-child(2) { background: #febc2e; } .mock .window i:nth-child(3) { background: #28c840; }
+      .mock .pill { position: absolute; top: 0; left: 50%; width: 420px; height: 30px; transform: translateX(-50%); background: #000;
+        display: flex; align-items: center; justify-content: space-between; padding: 0 16px; font-size: 12.5px; font-weight: 700; color: var(--ink); z-index: 2; }
+      .mock .pill .bolt { display: inline-flex; gap: 5px; align-items: center; }
+      .mock .pill .count { color: var(--accent-2); font-variant-numeric: tabular-nums; }
+      .mock .panel { position: absolute; top: 30px; left: 50%; width: 420px; transform: translateX(-50%); padding: 16px; border-radius: 0 0 18px 18px; z-index: 2;
+        text-align: left; border: 1px solid rgba(255, 255, 255, 0.1); border-top: none;
+        background: radial-gradient(260px 200px at 88% -8%, rgba(255, 91, 61, 0.3), transparent 70%),
+          radial-gradient(240px 190px at 4% 106%, rgba(201, 101, 255, 0.22), transparent 70%), linear-gradient(180deg, #0a0612, #060309);
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45); }
+      .mock .panel h4 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+      .mock .panel .sub { margin: 4px 0 0; font-size: 12px; color: var(--ink-soft); }
+      .mock .steps { display: flex; gap: 5px; margin: 14px 0 0; }
+      .mock .steps span { flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); }
+      .mock .steps .done { background: #6ee7b7; }
+      .mock .steps .now { background: linear-gradient(90deg, var(--accent-2), var(--accent)); box-shadow: 0 0 10px rgba(255, 91, 61, 0.6); }
+      .mock .row { display: flex; gap: 8px; margin-top: 14px; }
+      .mock .row span { padding: 7px 13px; border-radius: 9px; font-size: 12.5px; font-weight: 600; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); }
+      .mock .row .stop { margin-left: auto; background: none; border-color: transparent; color: var(--ink-soft); }
+      .caption { text-align: center; color: var(--ink-soft); font-size: 13px; margin-top: 14px; }
+
+      .keys { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px 32px; margin: 0; padding: 0; list-style: none; color: var(--ink-soft); }
+      .keys li { display: flex; align-items: center; gap: 12px; }
+      kbd { min-width: 96px; display: inline-block; text-align: center; font: 600 12.5px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink);
+        padding: 5px 9px; border-radius: 7px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); }
+      .install ol kbd { min-width: 0; }
+      .mock .files { display: grid; grid-template-columns: repeat(5, 1fr); gap: 26px 18px; padding: 26px 40px; font-size: 12px; color: #333; text-align: center; }
+      .mock .files b { display: block; width: 58px; height: 46px; margin: 0 auto 8px; border-radius: 6px; background: #86b9ee; }
+      .mock .files b.doc { background: #dcdce0; }
+
+      @media (max-width: 860px) {
+        .mock { height: 380px; }
+        .mock .pill, .mock .panel { width: calc(100% - 24px); }
+        .mock .menubar span:nth-child(n+6) { display: none; }
+        .mock .window { left: 16px; right: 16px; top: 230px; }
+        .mock .files { grid-template-columns: repeat(3, 1fr); padding: 20px; }
+        .keys { grid-template-columns: 1fr; }
+        .keys li { align-items: flex-start; }
+      }
+
+    </style>
+  </head>
+  <body>
+    <div class="stage">
+      <canvas id="stars"></canvas>
+      <div class="planet"></div>
+      <div class="planet-glow"></div>
+      <div class="horizon-fog"></div>
+    </div>
+    <div class="grain"></div>
+
+    <div class="shell">
+      <nav>
+        <a class="brand" href="#">
+          <svg class="bolt" viewBox="0 0 13 20" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="bolt-grad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#ffd18a" />
+                <stop offset="100%" stop-color="#ff5b3d" />
+              </linearGradient>
+            </defs>
+            <path d="M8.06 0 L0 11.6 L4.94 11.6 L2.6 20 L13 8.4 L8.06 8.4 L10.14 0 Z" fill="url(#bolt-grad)" />
+          </svg>
+          <span class="name">Zap</span>
+        </a>
+        <div class="links">
+          <a href="#how">How it works</a>
+          <a href="#notch">In the notch</a>
+          <a href="#privacy">Privacy</a>
+          <a href="#install">Install</a>
+        </div>
+        <div class="right">
+          <a class="icon-link" href="https://github.com/chxmq/ProjectZap" target="_blank" rel="noreferrer" aria-label="View Zap on GitHub">
+            <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.13-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.18-3.1-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.18 1.18.92-.26 1.91-.39 2.89-.39.98 0 1.97.13 2.89.39 2.21-1.49 3.18-1.18 3.18-1.18.62 1.58.23 2.75.11 3.04.74.81 1.18 1.84 1.18 3.1 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.66.79.55C20.21 21.39 23.5 17.08 23.5 12 23.5 5.65 18.35.5 12 .5z"/></svg>
+            <span>GitHub</span>
+          </a>
+          <a class="cta" id="navDownload" href="downloads/Zap.dmg" download>
+            <svg viewBox="0 0 20 24" fill="currentColor" aria-hidden="true"><path d="M16.47 12.76C16.44 9.86 18.82 8.46 18.94 8.39C17.57 6.42 15.43 6.15 14.68 6.12C12.9 5.94 11.18 7.19 10.28 7.19C9.36 7.19 7.96 6.14 6.46 6.17C4.5 6.2 2.68 7.33 1.68 9.11C-0.4 12.74 1.21 18.14 3.2 21.07C4.2 22.5 5.37 24.11 6.92 24.05C8.43 23.98 8.99 23.08 10.77 23.08C12.55 23.08 13.06 24.05 14.63 24.01C16.26 23.98 17.27 22.57 18.23 21.12C19.37 19.45 19.84 17.82 19.86 17.73C19.82 17.71 16.5 16.45 16.47 12.76Z"/><path d="M13.4 4.14C14.21 3.13 14.76 1.76 14.61 0.37C13.44 0.42 11.99 1.16 11.14 2.14C10.39 3.01 9.73 4.44 9.9 5.78C11.21 5.88 12.56 5.12 13.4 4.14Z"/></svg>
+            <span class="cta-label">Download</span>
+          </a>
+        </div>
+      </nav>
+
+      <header class="hero">
+        <h1>
+          Stop typing.<br />
+          <span class="glow">Show AI</span>
+          <span class="ital">what</span>
+          <span class="glow">you mean.</span>
+        </h1>
+        <p class="lede">
+          Zap lives in your Mac's notch. Ask about anything on your screen, or say what you want to do.
+          Zap answers, rings the exact spot on your real screen, and walks you through it one click at a time.
+        </p>
+        <p class="lede hi" lang="hi">अपनी भाषा में बोलो — Zap आपकी स्क्रीन पढ़ लेगा।</p>
+        <div class="ctas">
+          <a id="download" class="btn primary" href="downloads/Zap.dmg" download>
+            <svg class="os-icon" width="18" height="22" viewBox="0 0 20 24" fill="currentColor" aria-hidden="true"><path d="M16.47 12.76C16.44 9.86 18.82 8.46 18.94 8.39C17.57 6.42 15.43 6.15 14.68 6.12C12.9 5.94 11.18 7.19 10.28 7.19C9.36 7.19 7.96 6.14 6.46 6.17C4.5 6.2 2.68 7.33 1.68 9.11C-0.4 12.74 1.21 18.14 3.2 21.07C4.2 22.5 5.37 24.11 6.92 24.05C8.43 23.98 8.99 23.08 10.77 23.08C12.55 23.08 13.06 24.05 14.63 24.01C16.26 23.98 17.27 22.57 18.23 21.12C19.37 19.45 19.84 17.82 19.86 17.73C19.82 17.71 16.5 16.45 16.47 12.76Z"/><path d="M13.4 4.14C14.21 3.13 14.76 1.76 14.61 0.37C13.44 0.42 11.99 1.16 11.14 2.14C10.39 3.01 9.73 4.44 9.9 5.78C11.21 5.88 12.56 5.12 13.4 4.14Z"/></svg>
+            <span class="dl-label">Download for Mac</span>
+            <small id="dlSub">· macOS 14 or later</small>
+          </a>
+          <a class="btn" href="#how">See how it works</a>
+        </div>
+        <div class="meta">Free. Bring your own Gemini key; it stays on your Mac.</div>
+      </header>
+
+      <div class="works-with reveal">
+        <p>Works in the apps you already use</p>
+        <ul class="apps">
+          <li>Finder</li><li>Safari</li><li>Chrome</li><li>VS Code</li><li>Numbers</li>
+          <li>Pages</li><li>Mail</li><li>WhatsApp</li><li>System Settings</li>
+        </ul>
+      </div>
+
+      <section id="how" class="reveal">
+        <h2>One field. <span class="ital">Two jobs.</span></h2>
+        <p class="section-lede">
+          Touch the notch or press ⌘⇧Space, then type or say one line. Zap works out whether it is a
+          question or a task, and points at your real screen instead of describing it in a chat.
+        </p>
+
+        <div class="grid-3">
+          <div class="card">
+            <h3><span class="dot ask"></span>Ask about your screen.</h3>
+            <p>“What does this error mean?” “Where is the save button?” Zap reads what is on screen,
+              answers in plain words, and rings the exact text or control it is talking about. Exercises
+              get a hint first, not the answer.</p>
+          </div>
+          <div class="card">
+            <h3><span class="dot task"></span>Get walked through a task.</h3>
+            <p>“Make a new folder on the Desktop.” “Turn on dark mode.” Zap plans the steps, rings the next
+              control, says it aloud, and moves on when you click it. It never clicks for you.</p>
+          </div>
+          <div class="card">
+            <h3><span class="dot learn"></span>Learn it, then lose the guide.</h3>
+            <p>The first runs show every step. By the third, a short cue. From the fifth, you go first and Zap
+              points only if you wait. Everything you asked and learned stays in History.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="notch" class="reveal" style="padding-top: 0">
+        <h2>It lives in <span class="ital">the notch.</span></h2>
+        <p class="section-lede">
+          No launcher, no chat window. One panel drops from the notch, the step count stays up there while you
+          work, and the ring sits on the control you need.
+        </p>
+        <div class="mock" role="img" aria-label="Zap's notch panel guiding step 3 of 7, with File in the menu bar ringed">
+          <div class="menubar"><span></span><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span></div>
+          <div class="ring"></div>
+          <div class="tag">Click File</div>
+          <div class="pill"><span class="bolt"><svg width="9" height="14" viewBox="0 0 13 20" aria-hidden="true"><path d="M8.06 0 L0 11.6 L4.94 11.6 L2.6 20 L13 8.4 L8.06 8.4 L10.14 0 Z" fill="url(#bolt-grad)"/></svg> Zap</span><span class="count">Step 3 of 7</span></div>
+          <div class="panel">
+            <h4>Click File in the menu bar</h4>
+            <p class="sub">New folder on the Desktop · Next: New Folder</p>
+            <div class="steps"><span class="done"></span><span class="done"></span><span class="now"></span><span></span><span></span><span></span><span></span></div>
+            <div class="row"><span>Back</span><span>Next</span><span class="stop">Stop</span></div>
+          </div>
+          <div class="window"><i></i><i></i><i></i><div class="files"><span><b></b>Maths notes</span><span><b></b>Project ZAP</span><span><b class="doc"></b>resume.pdf</span><span><b class="doc"></b>photo.jpg</span><span><b></b>Old work</span></div></div>
+        </div>
+        <p class="caption">Drawn from the app's real panel and colours.</p>
+
+        <div class="install">
+          <h3>Ways in</h3>
+          <ul class="keys">
+            <li><kbd>⌘⇧Space</kbd> Open Zap</li>
+            <li><kbd>hold right ⌘</kbd> Speak a question or a task</li>
+            <li><kbd>⌘⇧G</kbd> Next step of a guide</li>
+            <li><kbd>⌘⇧Y</kbd> History</li>
+            <li><kbd>⌘⇧;</kbd> Show or hide Zap</li>
+            <li><kbd>esc</kbd> Stop a guide</li>
+          </ul>
+          <p class="note">Or click the notch, the bolt in the menu bar, or Zap in the Dock. Every hotkey can be changed in Settings.</p>
+        </div>
+      </section>
+
+      <section id="privacy" class="reveal" style="padding-top: 0">
+        <h2>Honest about <span class="ital">your data.</span></h2>
+        <div class="install" style="margin-top: 30px">
+          <ol>
+            <li><b>When you ask or start a guide</b>, a screenshot, the text and controls on screen, and your
+              words go to <b>Google Gemini</b> with your own key. Google's privacy policy applies.</li>
+            <li><b>Your key stays on your Mac</b>, in the macOS Keychain. There is no Zap server.</li>
+            <li><b>Speech</b> is turned into text by Apple Speech, which may use Apple's servers.</li>
+            <li><b>History and everything the guide learns</b> (plans, labels, your clicks) stay on this Mac,
+              and you can delete them in Settings → History.</li>
+            <li><b>No analytics, no telemetry, no account.</b></li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="install" class="reveal" style="padding-top: 0">
+        <h2>Two minutes. <span class="ital">Then you stop explaining.</span></h2>
+        <div class="install">
+          <h3>Install on your Mac</h3>
+          <ol>
+            <li>Download <code>Zap.dmg</code>, open it, and drag <b>Zap</b> into <b>Applications</b>.</li>
+            <li>Open Applications, <b>right-click Zap → Open</b>, then click <b>Open</b> again. macOS asks only
+              the first time, because Zap is not yet signed by Apple.</li>
+            <li>Allow <b>Screen Recording</b> and <b>Accessibility</b> when Zap asks, plus <b>Microphone</b>
+              and <b>Speech Recognition</b> if you want to talk to it.</li>
+            <li>Get a free key from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" style="color: var(--ink)">Google AI Studio</a>,
+              then paste it in Zap's <b>Settings → AI Provider</b> under Gemini.</li>
+            <li>Press <kbd>⌘⇧Space</kbd> and try “make a new folder on the Desktop”.</li>
+          </ol>
+          <a class="download-row" href="downloads/Zap.dmg" download>
+            <svg viewBox="0 0 20 24" fill="currentColor" aria-hidden="true"><path d="M16.47 12.76C16.44 9.86 18.82 8.46 18.94 8.39C17.57 6.42 15.43 6.15 14.68 6.12C12.9 5.94 11.18 7.19 10.28 7.19C9.36 7.19 7.96 6.14 6.46 6.17C4.5 6.2 2.68 7.33 1.68 9.11C-0.4 12.74 1.21 18.14 3.2 21.07C4.2 22.5 5.37 24.11 6.92 24.05C8.43 23.98 8.99 23.08 10.77 23.08C12.55 23.08 13.06 24.05 14.63 24.01C16.26 23.98 17.27 22.57 18.23 21.12C19.37 19.45 19.84 17.82 19.86 17.73C19.82 17.71 16.5 16.45 16.47 12.76Z"/><path d="M13.4 4.14C14.21 3.13 14.76 1.76 14.61 0.37C13.44 0.42 11.99 1.16 11.14 2.14C10.39 3.01 9.73 4.44 9.9 5.78C11.21 5.88 12.56 5.12 13.4 4.14Z"/></svg>
+            Download Zap.dmg
+          </a>
+          <p class="note">macOS 14 Sonoma or later, Apple Silicon and Intel. Prefer to build it yourself? The
+            <a href="https://github.com/chxmq/ProjectZap#setup" target="_blank" rel="noreferrer" style="color: var(--ink-soft); text-decoration: underline;">README</a> has the steps.</p>
+        </div>
+      </section>
+
+      <footer>
+        <span>Zap · Team Snack Overflow · Code Rush, IGNITRON 2K26</span>
+        <span>
+          <a href="#privacy">Privacy</a>
+          · <a href="https://github.com/chxmq/ProjectZap" target="_blank" rel="noreferrer">GitHub</a>
+          · Powered by Google Gemini, with your own key
+        </span>
+      </footer>
+    </div>
+
+    <script>
+      // Zap is a Mac app: elsewhere the download button explains instead of downloading.
+      (function () {
+        const ua = navigator.userAgent || '';
+        const isMac = /Macintosh|Mac OS X/i.test(ua) && !(navigator.maxTouchPoints > 1);
+        if (isMac) return;
+        const dl = document.getElementById('download');
+        dl.removeAttribute('download');
+        dl.setAttribute('href', '#install');
+        dl.querySelector('.dl-label').textContent = 'Zap is for Mac';
+        document.getElementById('dlSub').textContent = '· see how to install';
+        const nav = document.getElementById('navDownload');
+        nav.removeAttribute('download');
+        nav.setAttribute('href', '#install');
+      })();
+
+      // Parallax + scroll reveal
+      const els = document.querySelectorAll('.reveal');
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((e) => { if (e.isIntersecting) e.target.classList.add('in'); });
+      }, { threshold: 0.12 });
+      els.forEach((el) => io.observe(el));
+
+      // Animated starfield (drifting + occasional shooting star)
+      const canvas = document.getElementById('stars');
+      const ctx = canvas.getContext('2d');
+      let w = 0, h = 0, dpr = Math.max(1, window.devicePixelRatio || 1);
+      const stars = [];
+      const SHOOTERS = [];
+
+      function resize() {
+        w = canvas.width = window.innerWidth * dpr;
+        h = canvas.height = window.innerHeight * dpr;
+        canvas.style.width = window.innerWidth + 'px';
+        canvas.style.height = window.innerHeight + 'px';
+      }
+      resize();
+      window.addEventListener('resize', resize);
+
+      const STAR_COUNT = 280;
+      for (let i = 0; i < STAR_COUNT; i++) {
+        stars.push({
+          x: Math.random() * w,
+          y: Math.random() * h * 0.7,
+          r: Math.random() * 1.4 * dpr + 0.4,
+          a: Math.random() * 0.6 + 0.2,
+          v: Math.random() * 0.25 + 0.05,
+          tw: Math.random() * Math.PI * 2,
+        });
+      }
+
+      function spawnShooter() {
+        if (Math.random() > 0.012) return;
+        SHOOTERS.push({
+          x: Math.random() * w,
+          y: Math.random() * h * 0.4,
+          vx: (Math.random() * 6 + 4) * dpr,
+          vy: (Math.random() * 2 + 1) * dpr,
+          life: 60,
+        });
+      }
+
+      function tick() {
+        ctx.clearRect(0, 0, w, h);
+        for (const s of stars) {
+          s.tw += 0.02;
+          s.y += s.v * 0.4; // very gentle drift
+          if (s.y > h * 0.75) s.y = -2;
+          const a = s.a + Math.sin(s.tw) * 0.18;
+          ctx.beginPath();
+          ctx.fillStyle = `rgba(255, 240, 220, ${Math.max(0, Math.min(1, a))})`;
+          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        spawnShooter();
+        for (let i = SHOOTERS.length - 1; i >= 0; i--) {
+          const sh = SHOOTERS[i];
+          sh.life--;
+          ctx.strokeStyle = 'rgba(255, 220, 200, 0.9)';
+          ctx.lineWidth = 1.4 * dpr;
+          ctx.beginPath();
+          ctx.moveTo(sh.x, sh.y);
+          ctx.lineTo(sh.x - sh.vx * 6, sh.y - sh.vy * 6);
+          ctx.stroke();
+          sh.x += sh.vx;
+          sh.y += sh.vy;
+          if (sh.life <= 0) SHOOTERS.splice(i, 1);
+        }
+        requestAnimationFrame(tick);
+      }
+      tick();
+
+      // Tiny parallax for the planet
+      const planet = document.querySelector('.planet');
+      window.addEventListener('mousemove', (e) => {
+        const x = (e.clientX / window.innerWidth - 0.5) * 12;
+        const y = (e.clientY / window.innerHeight - 0.5) * 6;
+        planet.style.transform = `translate(calc(-50% + ${x}px), ${y}px)`;
+      });
+    </script>
+  </body>
+</html>
