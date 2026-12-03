@@ -21,7 +21,7 @@ final class NotchRenderTests: XCTestCase {
         } compactLeading: {
             GuideBolt()
         } compactTrailing: {
-            GuideStepCount()
+            CompactStatus()
         }
 
         notch.page = .home
@@ -60,6 +60,14 @@ final class NotchRenderTests: XCTestCase {
         await dnk.expand(on: screen)
         try await snap(dnk.windowController?.window, to: "\(dir)/done.png")
         engine.state = .idle
+
+        // What was the overhead banner: a message on the open panel, progress in the compact notch.
+        notch.showStatus("One question first: which folder, Desktop or Documents?")
+        try await snap(dnk.windowController?.window, to: "\(dir)/message.png")
+        notch.showStatus("Planning: “make a new folder on the Desktop”…")
+        await dnk.compact(on: screen)
+        try await snap(dnk.windowController?.window, to: "\(dir)/compact-progress.png")
+        notch.clearStatus()
         await dnk.hide()
 
         // A display without a notch: DNK's floating style.
@@ -68,8 +76,6 @@ final class NotchRenderTests: XCTestCase {
         await floating.expand(on: screen)
         try await snap(floating.windowController?.window, to: "\(dir)/floating.png")
         await floating.hide()
-
-        try render(BannerView(text: "Planning: “make a new folder on the Desktop”…").padding(40), to: "\(dir)/overlay.png")
     }
 
     /// The orb mid-flight from the notch, then landed as the ring around "File".

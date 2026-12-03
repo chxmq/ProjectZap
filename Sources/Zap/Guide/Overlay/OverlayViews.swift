@@ -38,28 +38,6 @@ struct ScrollArrowView: View {
     }
 }
 
-/// A centered instruction banner for non-click steps (type / press a key).
-struct BannerView: View {
-    let text: String
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ZapWordmark(size: .small, showsText: false)
-            Text(text)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(ZapTheme.ink)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .background(
-            ZapCaptionBackground(radius: 14)
-        )
-        .frame(maxWidth: 440)
-    }
-}
-
 /// A numbered badge marking one of several candidate matches when detection
 /// is ambiguous ("Empty" in three places). The user clicks the right one.
 struct CandidateBadgeView: View {
@@ -114,7 +92,7 @@ struct LoadingDotView: View {
 
 
 
-/// Caption and banner plate in Zap's surface: plum gradient, hairline gradient stroke.
+/// Caption plate in Zap's surface: plum gradient, hairline gradient stroke.
 struct ZapCaptionBackground: View {
     var radius: CGFloat
     var body: some View {

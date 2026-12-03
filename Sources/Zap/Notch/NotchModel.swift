@@ -38,6 +38,26 @@ final class NotchModel: ObservableObject {
                                   helped: (info["helped"] as? Bool) ?? true)
     }
 
+    /// A line Zap once put in an overhead banner, now shown in the notch.
+    @Published private(set) var status: NotchStatus?
+    private var statusExpiry: Task<Void, Never>?
+
+    func showStatus(_ text: String, autoDismissAfter seconds: TimeInterval? = nil) {
+        let engine = GuidanceEngine.shared
+        statusExpiry?.cancel()
+        status = NotchStatus(text, guideRunning: engine.isRunning, currentInstruction: engine.currentInstruction)
+        guard let seconds, status != nil else { return }
+        statusExpiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { self?.status = nil }
+        }
+    }
+
+    func clearStatus() {
+        statusExpiry?.cancel()
+        if status != nil { status = nil }
+    }
+
     /// Opens the panel, ready to type.
     func open(_ page: Page = .home) {
         self.page = page

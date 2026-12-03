@@ -96,3 +96,34 @@ enum TaskTitle {
         return verb + "ed"
     }
 }
+
+/// A line Zap used to put in an overhead banner, sorted by how the notch shows it.
+enum NotchStatus: Equatable {
+    /// The guide's current step, which Zap can't point at: the panel opens so it can be read.
+    case step
+    /// Zap is busy: a spinner and one word in the compact notch, or the line in the open panel.
+    case progress(label: String, text: String)
+    /// Something to read: a notice at the top of the open panel.
+    case message(String)
+
+    init?(_ text: String, guideRunning: Bool, currentInstruction: String) {
+        if guideRunning {
+            // Mid-guide the wings carry the progress; only the step itself needs the panel.
+            guard text == currentInstruction else { return nil }
+            self = .step
+            return
+        }
+        let busy = [("Planning", "Planning"), ("Listening", "Listening"), ("Got it, thinking", "Thinking")]
+        if let (_, label) = busy.first(where: { text.hasPrefix($0.0) }) {
+            self = .progress(label: label, text: text)
+        } else {
+            self = .message(text)
+        }
+    }
+
+    /// Opens the panel until it is seen.
+    var needsReading: Bool {
+        if case .progress = self { return false }
+        return true
+    }
+}
