@@ -13,6 +13,8 @@ final class NotchModel: ObservableObject {
     @Published var page: Page = .home
     @Published private(set) var listening = false
     @Published private(set) var planning = false
+    /// Height of the notch the open panel hangs from; 0 where DNK floats it (no notch).
+    @Published var notchHeight: CGFloat = 0
 
     let session = AnswerSession()
 

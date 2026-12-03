@@ -74,6 +74,8 @@ final class NotchController {
         if !isExpanded { releaseKeyboard() }
         // Compact lives on the notched display (DNK hides compact on displays without one).
         guard let screen = state == .compact ? Self.notchedScreen : Self.pointerScreen else { return }
+        // DNK's .auto picks its notch style exactly when both auxiliary areas exist.
+        if isExpanded { NotchModel.shared.notchHeight = screen.auxiliaryTopLeftArea != nil ? screen.safeAreaInsets.top : 0 }
         Task {
             switch state {
             case .expanded: await notch.expand(on: screen)

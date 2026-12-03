@@ -6,15 +6,35 @@ struct NotchView: View {
     @ObservedObject private var notch = NotchModel.shared
     @ObservedObject private var session = NotchModel.shared.session
     @ObservedObject private var engine = GuidanceEngine.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The shown section's height, eased so DNK's notch grows and shrinks with it.
+    @State private var bodyHeight: CGFloat?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            content
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 16)
-            if showsFooter { footer }
+            // Sections overlap while they crossfade.
+            ZStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 0) {
+                    content
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                        .padding(.bottom, 16)
+                    if showsFooter { footer }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
+                    if bodyHeight == nil || reduceMotion {
+                        bodyHeight = height
+                    } else {
+                        withAnimation(.smooth(duration: 0.35)) { bodyHeight = height }
+                    }
+                }
+                .id(section)
+                .transition(.opacity)
+            }
+            .modifier(EasedHeight(height: bodyHeight))
+            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: section)
         }
         .frame(width: 422)
         .background(alignment: .top) { surface }
@@ -38,39 +58,47 @@ struct NotchView: View {
         HStack {
             ZapWordmark(size: .small)
             Spacer()
-            headerStatus
+            if session.busy || notch.planning {
+                ProgressView().controlSize(.small).tint(ZapTheme.amber)
+            }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 4)
+        // Under a notch it sits in the band beside it, which DNK keeps clear above the panel.
+        .frame(height: notch.notchHeight > 0 ? notch.notchHeight : 24)
+        .padding(.top, -notch.notchHeight)
     }
 
-    @ViewBuilder
-    private var headerStatus: some View {
-        if session.busy || notch.planning {
-            ProgressView().controlSize(.small).tint(ZapTheme.amber)
-        } else if !engine.isRunning {
-            HotkeyChip(text: AppSettings.shared.displayName(for: .openZap), help: "Open Zap from anywhere")
+    private enum Section: Hashable { case guide, done, answer, planning, home, history, saved(UUID) }
+
+    private var section: Section {
+        if engine.isRunning { return .guide }
+        if engine.state == .complete { return .done }
+        if session.busy || session.diagnosis != nil { return .answer }
+        if notch.planning { return .planning }
+        switch notch.page {
+        case .home: return .home
+        case .history: return .history
+        case .saved(let id): return .saved(id)
         }
     }
 
-    private var showsFooter: Bool { !engine.isRunning && engine.state != .complete && session.diagnosis == nil && !session.busy }
+    private var showsFooter: Bool {
+        switch section {
+        case .guide, .done, .answer: false
+        case .planning, .home, .history, .saved: true
+        }
+    }
 
     @ViewBuilder
     private var content: some View {
-        if engine.isRunning {
-            GuideSection(engine: engine)
-        } else if engine.state == .complete {
-            DoneSection(engine: engine, onClose: { NotchController.shared.dismiss() }) { engine.state = .idle; notch.clear() }
-        } else if session.busy || session.diagnosis != nil {
-            AnswerSection(session: session, notch: notch)
-        } else if notch.planning {
-            Working(text: "Planning your steps…")
-        } else {
-            switch notch.page {
-            case .home: HomeSection(notch: notch, session: session)
-            case .history: HistorySection(notch: notch)
-            case .saved(let id): SavedSection(notch: notch, entry: notch.entry(id))
-            }
+        switch section {
+        case .guide: GuideSection(engine: engine)
+        case .done: DoneSection(engine: engine, onClose: { NotchController.shared.dismiss() }) { engine.state = .idle; notch.clear() }
+        case .answer: AnswerSection(session: session, notch: notch)
+        case .planning: Working(text: "Planning your steps…")
+        case .home: HomeSection(notch: notch, session: session)
+        case .history: HistorySection(notch: notch)
+        case .saved(let id): SavedSection(notch: notch, entry: notch.entry(id))
         }
     }
 
@@ -82,13 +110,24 @@ struct NotchView: View {
             Text("·").font(.system(size: 12)).foregroundStyle(ZapTheme.inkFaint).padding(.horizontal, 2)
             FooterLink("Settings") { SettingsWindow.show() }
             Spacer()
-            Text("Hold").font(.system(size: 11.5)).foregroundStyle(ZapTheme.inkSoft)
-            HotkeyChip(text: "right ⌘", help: "Hold the right Command key and speak").padding(.horizontal, 5)
-            Text("to speak").font(.system(size: 11.5)).foregroundStyle(ZapTheme.inkSoft)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
         .overlay(Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1), alignment: .top)
+    }
+}
+
+/// A height that animates frame by frame, so layout above it (DNK's notch shape) follows smoothly
+/// instead of jumping to the end size.
+private struct EasedHeight: ViewModifier, Animatable {
+    var height: CGFloat?
+    var animatableData: CGFloat {
+        get { height ?? 0 }
+        set { height = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.frame(height: height, alignment: .top).clipped()
     }
 }
 
