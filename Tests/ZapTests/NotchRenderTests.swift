@@ -1,48 +1,68 @@
 import AppKit
+import DynamicNotchKit
 import SwiftUI
 import XCTest
 @testable import Zap
 
-/// Renders the notch's phases to PNGs for a visual check. Opt-in: set ZAP_RENDER_DIR.
+/// Renders the notch through DynamicNotchKit's real panel to PNGs for a visual check.
+/// Opt-in: set ZAP_RENDER_DIR. The panel shows briefly at the top of the main display.
 @MainActor
 final class NotchRenderTests: XCTestCase {
-    func testRenderNotchStates() throws {
+    func testRenderNotchStates() async throws {
         guard let dir = ProcessInfo.processInfo.environment["ZAP_RENDER_DIR"] else {
             throw XCTSkip("Set ZAP_RENDER_DIR to render the notch panel.")
         }
-        // A 14-inch MacBook Pro's notch.
-        let stage = NotchStage(layout: NotchLayout(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
-                                                   auxLeftWidth: 663.5, auxRightWidth: 663.5, safeAreaTop: 32, menuBarHeight: 32))
+        let screen = try XCTUnwrap(NSScreen.screens.first)
         let notch = NotchModel.shared
         let engine = GuidanceEngine.shared
-        let view = NotchView(stage: stage)
+        // Zap's notch, with the notch style forced so it renders the same on any display.
+        let dnk = DynamicNotch(hoverBehavior: [], style: .notch) {
+            NotchView()
+        } compactLeading: {
+            GuideBolt()
+        } compactTrailing: {
+            GuideStepCount()
+        }
 
-        stage.phase = .peek
-        try render(view, to: "\(dir)/peek.png")
-
-        stage.phase = .open
         notch.page = .home
-        try render(view, to: "\(dir)/home.png")
+        await dnk.expand(on: screen)
+        let panel = try XCTUnwrap(dnk.windowController?.window)
+        // The keyboard plan rests on these: key-capable, and key without activating Zap.
+        XCTAssertTrue(panel.canBecomeKey)
+        XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
+        try await snap(dnk.windowController?.window, to: "\(dir)/home.png")
 
         notch.page = .history
-        try render(view, to: "\(dir)/history.png")
+        try await snap(dnk.windowController?.window, to: "\(dir)/history.png")
         notch.page = .home
 
         notch.session.diagnosis = ScreenAnswer(item_ids: [3], confidence: 0.9, topic: "list index out of range",
-                                        question: "What does this error mean?",
-                                        nudge: "The loop runs one step too far. range(len(marks) + 1) also asks for marks[3], and a list of three marks only has positions 0, 1 and 2.",
-                                        direct: false)
-        try render(view, to: "\(dir)/answer.png")
+                                               question: "What does this error mean?",
+                                               nudge: "The loop runs one step too far. range(len(marks) + 1) also asks for marks[3], and a list of three marks only has positions 0, 1 and 2.",
+                                               direct: false)
+        try await snap(dnk.windowController?.window, to: "\(dir)/answer.png")
         notch.session.reset()
 
         engine.isRunning = true
         engine.stepCount = 7
         engine.currentStepIndex = 2
         engine.currentInstruction = "Click File in the menu bar"
-        try render(view, to: "\(dir)/guide.png")
-        stage.phase = .live
-        try render(view, to: "\(dir)/live.png")
+        try await snap(dnk.windowController?.window, to: "\(dir)/guide.png")
+        await dnk.compact(on: screen)
+        try await snap(dnk.windowController?.window, to: "\(dir)/compact.png")
+
         engine.isRunning = false
+        engine.state = .complete
+        await dnk.expand(on: screen)
+        try await snap(dnk.windowController?.window, to: "\(dir)/done.png")
+        engine.state = .idle
+        await dnk.hide()
+
+        // A display without a notch: DNK's floating style.
+        let floating = DynamicNotch(hoverBehavior: [], style: .floating) { NotchView() }
+        await floating.expand(on: screen)
+        try await snap(floating.windowController?.window, to: "\(dir)/floating.png")
+        await floating.hide()
 
         try render(BannerView(text: "Planning: “make a new folder on the Desktop”…").padding(40), to: "\(dir)/overlay.png")
     }
@@ -80,19 +100,39 @@ final class NotchRenderTests: XCTestCase {
         }, to: "\(dir)/orb-ring.png")
     }
 
+    /// The top of DNK's panel.
+    private func snap(_ window: NSWindow?, to path: String) async throws {
+        try await Task.sleep(for: .seconds(0.8))
+        let view = try XCTUnwrap(window?.contentView)
+        let rect = NSRect(x: view.bounds.midX - 300, y: view.isFlipped ? 0 : view.bounds.maxY - 480, width: 600, height: 480)
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: rect))
+        view.cacheDisplay(in: rect, to: rep)
+        try write(rep, to: path)
+    }
+
     private func render<V: View>(_ view: V, to path: String) throws {
-        let host = NSHostingView(rootView: view.background(Color(red: 0.17, green: 0.2, blue: 0.24)).environment(\.colorScheme, .dark))
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
         host.appearance = NSAppearance(named: .darkAqua)
-        let size = host.fittingSize
-        host.frame = NSRect(origin: .zero, size: size)
+        host.frame = NSRect(origin: .zero, size: host.fittingSize)
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.backgroundColor = NSColor(calibratedRed: 0.17, green: 0.2, blue: 0.24, alpha: 1)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        // The open height is measured, then springs into place.
         RunLoop.main.run(until: Date().addingTimeInterval(1.0))
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
-        try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
+        try write(rep, to: path)
+    }
+
+    /// Over a desktop grey, so the black notch shows.
+    private func write(_ rep: NSBitmapImageRep, to path: String) throws {
+        let image = NSImage(size: rep.size, flipped: false) { rect in
+            NSColor(calibratedRed: 0.17, green: 0.2, blue: 0.24, alpha: 1).setFill()
+            rect.fill()
+            rep.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            return true
+        }
+        let tiff = try XCTUnwrap(image.tiffRepresentation)
+        let png = try XCTUnwrap(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
+        try png.write(to: URL(fileURLWithPath: path))
     }
 }
