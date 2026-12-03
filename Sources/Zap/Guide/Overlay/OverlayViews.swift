@@ -1,35 +1,5 @@
 import SwiftUI
 
-/// An animated pulsing red dot drawn over the element the user must click.
-struct DotView: View {
-    @State private var isPulsing = false
-
-    var body: some View {
-        ZStack {
-            // Outer pulse ring.
-            Circle()
-                .fill(ZapTheme.mars.opacity(0.3))
-                .frame(width: 44, height: 44)
-                .scaleEffect(isPulsing ? 1.4 : 1.0)
-                .opacity(isPulsing ? 0.0 : 0.6)
-                .animation(
-                    .easeInOut(duration: 0.9).repeatForever(autoreverses: false),
-                    value: isPulsing
-                )
-
-            // Inner solid dot.
-            Circle()
-                .fill(ZapTheme.mars)
-                .frame(width: 22, height: 22)
-                .shadow(color: ZapTheme.mars.opacity(0.5), radius: 6)
-        }
-        .frame(width: 44, height: 44)
-        .onAppear { isPulsing = true }
-    }
-}
-
-
-
 /// An up/down arrow shown at the scroll bar when the target is off-screen,
 /// prompting the user to scroll. Bounces in the scroll direction.
 struct ScrollArrowView: View {
@@ -68,39 +38,6 @@ struct ScrollArrowView: View {
     }
 }
 
-/// The red dot with an instruction caption shown just below it.
-struct DotWithCaption: View {
-    let caption: String
-
-    var body: some View {
-        VStack(spacing: 8) {
-            DotView()
-                .frame(width: 44, height: 44)
-
-            if !caption.isEmpty {
-                Text(caption)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(ZapTheme.ink)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(
-                        ZapCaptionBackground(radius: 10)
-                    )
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 260)
-            }
-        }
-        // Pin to the TOP of the host frame so the dot's center sits exactly
-        // 22pt below the frame's top edge — OverlayWindowController.present()
-        // relies on this fixed anchor. Without an explicit height + .top
-        // alignment SwiftUI centers the VStack vertically, shifting the dot down.
-        .frame(width: 280, height: 120, alignment: .top)
-    }
-}
-
-
-
 /// A centered instruction banner for non-click steps (type / press a key).
 struct BannerView: View {
     let text: String
@@ -120,45 +57,6 @@ struct BannerView: View {
             ZapCaptionBackground(radius: 14)
         )
         .frame(maxWidth: 440)
-    }
-}
-
-/// A "click anywhere in here" box drawn around the target element's actual
-/// bounds, with the instruction below. A softly pulsing fill makes it read as
-/// a live region, not a static decoration.
-struct HighlightBoxView: View {
-    let boxSize: CGSize
-    let caption: String
-    @State private var pulse = false
-
-    var body: some View {
-        VStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 9)
-                .strokeBorder(ZapTheme.mars, lineWidth: 2.5)
-                .background(
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(ZapTheme.mars.opacity(pulse ? 0.08 : 0.03))
-                )
-                .frame(width: boxSize.width, height: boxSize.height)
-                .shadow(color: ZapTheme.mars.opacity(0.45), radius: 4)
-                .onAppear {
-                    withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
-                        pulse = true
-                    }
-                }
-
-            if !caption.isEmpty {
-                Text(caption)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(ZapTheme.ink)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(ZapCaptionBackground(radius: 10))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 300)
-            }
-        }
     }
 }
 

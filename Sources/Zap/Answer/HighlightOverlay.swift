@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Click-through full-screen layer that boxes the lines the tutor means.
+/// Click-through layer over every display that rings the lines the tutor means.
+/// The orb flies in from the notch and becomes the rings.
 @MainActor
 final class HighlightOverlay {
     private final class Window: NSPanel {
@@ -9,13 +10,27 @@ final class HighlightOverlay {
         override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     }
 
+    private let orb = OrbModel()
     private var window: NSPanel?
 
-    func show(_ rects: [CGRect], on shot: ScreenSnapshot, tint: Color) {
-        hide()
-        guard !rects.isEmpty else { return }
-        let local = rects.map { $0.offsetBy(dx: -shot.display.minX, dy: -shot.display.minY) }
-        let panel = Window(contentRect: shot.screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    /// `rects` are in global top-left points.
+    func show(_ rects: [CGRect]) {
+        guard !rects.isEmpty else { return hide() }
+        let panel = window ?? makePanel()
+        window = panel
+        // Spans every display, so the orb can fly from the notch to any screen.
+        panel.setFrame(ScreenCoordinates.globalFrame, display: true)
+        orb.point(at: rects.map { $0.insetBy(dx: -8, dy: -5) }, corner: 7, caption: "", overlay: panel.frame)
+        panel.orderFrontRegardless()
+    }
+
+    func hide() {
+        orb.clear()
+        window?.orderOut(nil)
+    }
+
+    private func makePanel() -> NSPanel {
+        let panel = Window(contentRect: ScreenCoordinates.globalFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
@@ -24,38 +39,9 @@ final class HighlightOverlay {
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.isReleasedWhenClosed = false
-        panel.contentView = NSHostingView(rootView: HighlightView(rects: local, tint: tint))
-        panel.setFrame(shot.screen.frame, display: true)
-        panel.orderFrontRegardless()
-        window = panel
-    }
-
-    func hide() {
-        window?.orderOut(nil)
-        window = nil
-    }
-}
-
-private struct HighlightView: View {
-    let rects: [CGRect]
-    let tint: Color
-    @State private var settled = false
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.clear
-            ForEach(Array(rects.enumerated()), id: \.offset) { _, rect in
-                let box = rect.insetBy(dx: -8, dy: -5)
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(tint.opacity(0.12))
-                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(tint, lineWidth: 2.5))
-                    .shadow(color: tint.opacity(0.8), radius: settled ? 6 : 18)
-                    .frame(width: box.width, height: box.height)
-                    .scaleEffect(settled ? 1 : 1.12)
-                    .offset(x: box.minX, y: box.minY)
-            }
-        }
-        .ignoresSafeArea()
-        .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) { settled = true } }
+        let host = NSHostingView(rootView: OrbOverlayView(model: orb))
+        host.sizingOptions = []
+        panel.contentView = host
+        return panel
     }
 }
