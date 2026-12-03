@@ -166,6 +166,8 @@ final class AnswerSession: ObservableObject {
         if speak { NSSound(named: sound)?.play() }
     }
 
+    func stopSpeaking() { voice.stopSpeaking(at: .immediate) }
+
     func say(_ text: String, then instruction: String? = nil) {
         guard speak else { return }
         voice.stopSpeaking(at: .immediate)

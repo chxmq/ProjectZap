@@ -59,9 +59,10 @@ enum GuideModule {
         keys.registerHold(keyCode: 9, name: "voice",
             onPress: { Task { @MainActor in VoiceCommandEngine.shared.beginPushToTalk() } },
             onRelease: { Task { @MainActor in VoiceCommandEngine.shared.endPushToTalk() } })
-        keys.registerModifierHold(keyCode: KeyEventTap.rightCommandKeyCode, name: "voice",
-            onPress: { Task { @MainActor in VoiceCommandEngine.shared.beginPushToTalk() } },
-            onRelease: { Task { @MainActor in VoiceCommandEngine.shared.endPushToTalk() } })
+        keys.registerRightCommandHold(
+            onStart: { Task { @MainActor in VoiceCommandEngine.shared.beginPushToTalk() } },
+            onSubmit: { Task { @MainActor in VoiceCommandEngine.shared.endPushToTalk() } },
+            onCancel: { Task { @MainActor in VoiceCommandEngine.shared.cancelPushToTalk() } })
         keys.register(keyCode: 45, name: "re-detect") {
             Task { @MainActor in GuidanceEngine.shared.debugRelocate() }
         }
