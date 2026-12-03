@@ -1328,6 +1328,9 @@ private struct OverlaySection: View {
     @AppStorage(OverlayPreferences.speakKey) private var speak = true
     @AppStorage(OverlayPreferences.captionsKey) private var captions = true
     @AppStorage(OverlayPreferences.fadingKey) private var fading = true
+    @AppStorage(OverlayPreferences.voiceKey) private var engine = "apple"
+    @AppStorage(OverlayPreferences.kokoroVoiceKey) private var kokoroVoice = "af_heart"
+    @ObservedObject private var kokoro = KokoroVoice.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -1340,10 +1343,54 @@ private struct OverlaySection: View {
             GroupCard {
                 toggle("Speak answers and steps aloud", "Each step and answer is read out in your language.", $speak)
                 Divider().opacity(0.08)
+                voice
+                Divider().opacity(0.08)
                 toggle("Show the step beside the ring", "A short label sits under the highlighted control.", $captions)
                 Divider().opacity(0.08)
                 toggle("Help less as I learn", "Full steps the first times, then a short cue, then you try first and Zap points only if you wait.", $fading)
             }
+        }
+    }
+
+    /// The Apple voice, or Kokoro: more natural, English only, downloaded once and run on this Mac.
+    private var voice: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Voice").font(.system(size: 13, weight: .semibold)).foregroundStyle(ZapTheme.ink)
+                    Text("Kokoro sounds more natural. It downloads once (about 95 MB), runs on this Mac and reads English; other languages keep the Apple voice.")
+                        .font(.system(size: 12)).foregroundStyle(ZapTheme.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Picker("Voice", selection: $engine) {
+                    Text("Apple").tag("apple")
+                    Text("Kokoro").tag("kokoro")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+            if engine == "kokoro" {
+                Picker("Kokoro voice", selection: $kokoroVoice) {
+                    ForEach(KokoroVoice.voices, id: \.self) { Text(KokoroVoice.label($0)).tag($0) }
+                }
+                .frame(maxWidth: 300)
+                Text(kokoro.summary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(kokoro.status == .ready && kokoro.problem == nil ? ZapTheme.aurora : ZapTheme.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            GhostButton(title: "Test voice") {
+                if engine == "kokoro" { kokoro.prepare() } // starts or retries; does nothing once ready
+                Speaker.shared.speak("Hi, I'm Zap. This is how I'll read your steps.")
+            }
+        }
+        .disabled(!speak)
+        .opacity(speak ? 1 : 0.5)
+        .padding(.vertical, 4)
+        .onChange(of: engine) { _, picked in
+            if picked == "kokoro" { kokoro.prepare() }
         }
     }
 

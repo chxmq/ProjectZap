@@ -10,11 +10,13 @@ let package = Package(
     dependencies: [
         // The notch window, its shape and its expanded/compact/hidden states.
         .package(url: "https://github.com/MrKai77/DynamicNotchKit", exact: "1.1.0"),
+        // The Kokoro voice, run on device through Core ML (Apache-2.0).
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.5"),
     ],
     targets: [
         .executableTarget(
             name: "Zap",
-            dependencies: ["DynamicNotchKit"],
+            dependencies: ["DynamicNotchKit", .product(name: "FluidAudio", package: "FluidAudio")],
             path: "Sources/Zap",
             exclude: ["Resources"],
             linkerSettings: [

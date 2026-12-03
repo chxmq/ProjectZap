@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         GuideModule.start()
+        // Load Kokoro now so the first line is not read by the Apple voice while it loads.
+        if OverlayPreferences.speak, OverlayPreferences.useKokoro() { KokoroVoice.shared.prepare() }
         SFSpeechRecognizer.requestAuthorization { _ in }
         // Every way in lands in the notch panel, which never takes focus from the app Zap reads.
         HotkeyManager.shared.register(actions: [

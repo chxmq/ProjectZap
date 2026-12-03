@@ -1,8 +1,10 @@
 import AVFoundation
 
-/// Reads guide steps aloud with the best installed voice for the learner's language.
+/// Reads guide steps aloud: Kokoro for English when the learner picked it in Settings → Overlay,
+/// otherwise the best installed Apple voice for the learner's language.
 /// "Speak answers and steps aloud" in Settings → Overlay turns it off.
-final class Speaker: @unchecked Sendable {
+@MainActor
+final class Speaker {
     static let shared = Speaker()
 
     private let synthesizer = AVSpeechSynthesizer()
@@ -10,17 +12,38 @@ final class Speaker: @unchecked Sendable {
     private init() {}
 
     func speak(_ text: String) {
+        speak(text, language: LanguagePreference.current.voice?.language ?? "en-US")
+    }
+
+    /// `language` picks the Apple voice. A new line cuts off the one before it.
+    func speak(_ text: String, language: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, OverlayPreferences.speak else { return }
         stop()
-        let language = (LanguagePreference.current.voice?.language) ?? "en-US"
-        let utterance = AVSpeechUtterance(string: trimmed)
+        let kokoro = KokoroVoice.shared
+        let chosen = OverlayPreferences.useKokoro()
+        if chosen, kokoro.status == .idle { kokoro.prepare() } // speech was off at launch
+        if Self.usesKokoro(trimmed, language: language, chosen: chosen, ready: kokoro.status == .ready) {
+            kokoro.speak(trimmed) { [weak self] in self?.apple(trimmed, language: language) }
+        } else {
+            apple(trimmed, language: language)
+        }
+    }
+
+    /// Kokoro reads English only, and only once its model is loaded; everything else gets the Apple voice.
+    nonisolated static func usesKokoro(_ text: String, language: String, chosen: Bool, ready: Bool) -> Bool {
+        chosen && ready && language.hasPrefix("en") && AnswerSession.speechLanguage(for: text).hasPrefix("en")
+    }
+
+    private func apple(_ text: String, language: String) {
+        let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.bestVoice(forLanguage: language) ?? AVSpeechSynthesisVoice(language: language)
         utterance.rate = 0.48
         synthesizer.speak(utterance)
     }
 
     func stop() {
+        KokoroVoice.shared.stop()
         synthesizer.stopSpeaking(at: .immediate)
     }
 
