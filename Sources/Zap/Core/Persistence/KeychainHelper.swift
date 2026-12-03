@@ -2,6 +2,46 @@ import Foundation
 import Security
 
 enum KeychainHelper {
+#if DEBUG
+    // shortcut: debug builds keep keys UNENCRYPTED in a private file, because a self-signed build re-prompts for
+    // Keychain after every rebuild. Remove this branch once builds are signed with an Apple Development certificate.
+    static let storeName = "a private file on this Mac (not encrypted)"
+
+    static var file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("ZapDevKeys", isDirectory: true).appendingPathComponent("keys.json")
+
+    static func set(_ value: String, for account: String) throws {
+        var keys = try load()
+        keys[account] = value
+        try save(keys)
+    }
+
+    static func get(_ account: String) -> String? {
+        (try? load())?[account]
+    }
+
+    static func delete(_ account: String) throws {
+        var keys = try load()
+        keys[account] = nil
+        try save(keys)
+    }
+
+    /// Throws on an unreadable file, so a save cannot silently erase the other keys.
+    private static func load() throws -> [String: String] {
+        guard FileManager.default.fileExists(atPath: file.path) else { return [:] }
+        return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))
+    }
+
+    private static func save(_ keys: [String: String]) throws {
+        let folder = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        try JSONEncoder().encode(keys).write(to: file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
+#else
+    static let storeName = "your Keychain"
+
     private static let service = "com.zap.app.apikeys"
 
     /// Store or update a value. Strategy:
@@ -73,4 +113,5 @@ enum KeychainHelper {
         ]
         SecItemDelete(query as CFDictionary)
     }
+#endif
 }

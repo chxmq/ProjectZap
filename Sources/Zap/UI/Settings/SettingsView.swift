@@ -382,7 +382,7 @@ private struct APIKeyConfigView: View {
         apiKeyStatusIsError = false
         apiKeyStatus = settings.apiKey == nil
             ? "No API key saved for \(settings.llmBackend.displayName)"
-            : "API key saved in Keychain for \(settings.llmBackend.displayName)"
+            : "API key saved in \(KeychainHelper.storeName) for \(settings.llmBackend.displayName)"
     }
 
     private func save() {
@@ -392,7 +392,7 @@ private struct APIKeyConfigView: View {
             apiKeyStatusIsError = false
             apiKeyStatus = trimmed.isEmpty
                 ? "No API key saved for \(settings.llmBackend.displayName)"
-                : "Saved in Keychain for \(settings.llmBackend.displayName)"
+                : "Saved in \(KeychainHelper.storeName) for \(settings.llmBackend.displayName)"
         } catch let error as NSError {
             apiKeyStatusIsError = true
             apiKeyStatus = ApiKeyErrorMessage.friendly(for: error)
@@ -983,7 +983,7 @@ private struct CustomLocalConfigView: View {
         tokenStatusIsError = false
         tokenStatus = tokenDraft.isEmpty
             ? "No bearer token saved (server must be unauthenticated)"
-            : "Bearer token saved in Keychain"
+            : "Bearer token saved in \(KeychainHelper.storeName)"
     }
 
     private func saveToken() {
@@ -993,7 +993,7 @@ private struct CustomLocalConfigView: View {
             tokenStatusIsError = false
             tokenStatus = trimmed.isEmpty
                 ? "No bearer token saved (server must be unauthenticated)"
-                : "Saved in Keychain"
+                : "Saved in \(KeychainHelper.storeName)"
         } catch let error as NSError {
             tokenStatusIsError = true
             tokenStatus = ApiKeyErrorMessage.friendly(for: error)
@@ -1896,7 +1896,7 @@ private struct LanguageSection: View {
         do {
             try settings.setSarvamApiKey(trimmed.isEmpty ? nil : trimmed)
             sarvamKeyStatusIsError = false
-            sarvamKeyStatus = trimmed.isEmpty ? "Cleared Sarvam key" : "Sarvam key saved in Keychain"
+            sarvamKeyStatus = trimmed.isEmpty ? "Cleared Sarvam key" : "Sarvam key saved in \(KeychainHelper.storeName)"
         } catch {
             sarvamKeyStatusIsError = true
             sarvamKeyStatus = ApiKeyErrorMessage.friendly(for: error as NSError)
@@ -1931,7 +1931,7 @@ private struct PrivacySection: View {
                 privacyRow(
                     icon: "key.fill",
                     title: "API key",
-                    text: "Stored in your Mac's Keychain. Never sent to any Zap server (we don't run any)."
+                    text: "Stored in \(KeychainHelper.storeName). Never sent to any Zap server (we don't run any)."
                 )
                 privacyRow(
                     icon: "speaker.wave.2",

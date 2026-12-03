@@ -1,7 +1,7 @@
 import AVFoundation
 import SwiftUI
 
-/// Only what ZAP Study needs: the Gemini key and three permissions.
+/// Only what Zap needs: the Gemini key and three permissions.
 struct StudySettingsView: View {
     @State private var key = ""
     @State private var saved = !(AppSettings.shared.apiKey(for: .gemini) ?? "").isEmpty
@@ -14,7 +14,7 @@ struct StudySettingsView: View {
                 SecureField(saved ? "A key is saved. Paste to replace it." : "Paste your key", text: $key)
                     .onSubmit(save)
                 HStack {
-                    Text(error ?? (saved ? "Saved in your Keychain." : "No key saved yet."))
+                    Text(error ?? (saved ? "Saved in \(KeychainHelper.storeName)." : "No key saved yet."))
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("Save", action: save).disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -38,7 +38,7 @@ struct StudySettingsView: View {
             }
             .id(refresh)
             Section {
-                LabeledContent("Ask ZAP Study", value: "⌘⇧Space")
+                LabeledContent("Ask Zap", value: "⌘⇧Space")
             } footer: {
                 Text("Screenshots and spoken doubts are sent to Google Gemini.")
             }
