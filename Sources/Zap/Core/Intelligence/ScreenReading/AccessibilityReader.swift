@@ -199,19 +199,6 @@ enum AccessibilityReader {
         return results
     }
 
-    /// Frame of the control at a global top-left point in the given app. Asking the app, not the system,
-    /// means our own overlay can never be the answer.
-    static func elementFrame(at point: CGPoint, pid: pid_t) -> CGRect? {
-        guard PermissionChecker.isAccessibilityTrusted else { return nil }
-        var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(pid), Float(point.x), Float(point.y), &hit) == .success,
-              let hit,
-              let pos = copyPoint(from: hit, attr: kAXPositionAttribute as CFString),
-              let size = copySize(from: hit, attr: kAXSizeAttribute as CFString),
-              size.width > 2, size.height > 2 else { return nil }
-        return CGRect(origin: pos, size: size)
-    }
-
     private static let interactableRoles: Set<String> = [
         "AXButton", "AXLink", "AXTextField", "AXTextArea", "AXCheckBox",
         "AXRadioButton", "AXPopUpButton", "AXComboBox", "AXMenuButton",

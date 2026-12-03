@@ -120,63 +120,6 @@ final class StudyTests: XCTestCase {
         XCTAssertEqual(DoubtStore(folder: folder).doubts.count, 1)
     }
 
-    // MARK: Learn a task
-
-    func testGeminiBoxMapsOntoTheDisplayInGlobalPoints() throws {
-        let rect = try XCTUnwrap(StudyTutor.rect(box: [100, 250, 200, 500], display: display))
-        XCTAssertEqual(rect, CGRect(x: 1250, y: 50, width: 250, height: 50))
-        XCTAssertNil(StudyTutor.rect(box: [200, 250, 100, 500], display: display))
-        XCTAssertNil(StudyTutor.rect(box: [1, 2, 3], display: display))
-    }
-
-    func testGuideStepDecodesWithAndWithoutABox() throws {
-        let listed = #"{"instruction":"Click File","item_ids":[4],"confidence":0.9,"done":false,"topic":"t","goal":"g"}"#
-        XCTAssertNil(try StudyTutor.decode(GuideStep.self, from: listed).box_2d)
-        let icon = #"{"instruction":"Click the gear","item_ids":[],"box_2d":[1,2,3,4],"confidence":0.7,"done":false,"topic":"t","goal":"g"}"#
-        XCTAssertEqual(try StudyTutor.decode(GuideStep.self, from: icon).box_2d, [1, 2, 3, 4])
-    }
-
-    @MainActor
-    func testTargetPrefersTheListedItemThenTheBoxAndSkipsGuesses() throws {
-        let item = ScreenItem(id: 4, text: "File", rect: CGRect(x: 1010, y: 0, width: 40, height: 20))
-        let shot = StudySnapshot(image: try XCTUnwrap(CGImage.blank), screen: NSScreen.screens[0], display: display,
-                                 items: [item], appName: "Finder")
-        var step = GuideStep(instruction: "i", item_ids: [4], box_2d: [100, 250, 200, 500], confidence: 0.9, done: false, topic: "t", goal: "g")
-        XCTAssertEqual(TaskGuide.target(for: step, in: shot), item.rect)
-        step.item_ids = [99]
-        XCTAssertEqual(TaskGuide.target(for: step, in: shot), CGRect(x: 1250, y: 50, width: 250, height: 50))
-        step.confidence = 0.1
-        XCTAssertNil(TaskGuide.target(for: step, in: shot))
-    }
-
-    @MainActor
-    func testSnapKeepsAControlButNotAContainer() {
-        let box = CGRect(x: 100, y: 100, width: 20, height: 20)
-        let button = CGRect(x: 98, y: 97, width: 28, height: 26)
-        XCTAssertEqual(TaskGuide.snap(button, box: box), button)
-        XCTAssertEqual(TaskGuide.snap(CGRect(x: 0, y: 90, width: 1200, height: 52), box: box), box)
-        XCTAssertEqual(TaskGuide.snap(nil, box: box), box)
-    }
-
-    @MainActor
-    func testClickNearTheTargetCountsAndTheMouseIsFlipped() {
-        let target = CGRect(x: 100, y: 100, width: 40, height: 20)
-        XCTAssertTrue(TaskGuide.hit(CGPoint(x: 95, y: 125), target))
-        XCTAssertFalse(TaskGuide.hit(CGPoint(x: 60, y: 110), target))
-        XCTAssertEqual(TaskGuide.topLeft(CGPoint(x: 10, y: 900), primaryHeight: 1000), CGPoint(x: 10, y: 100))
-    }
-
-    @MainActor
-    func testSecondHintOnTheSameStepShowsTheBox() {
-        let rect = CGRect(x: 0, y: 0, width: 40, height: 20)
-        XCTAssertFalse(TaskGuide.sameStep("Click File", rect, as: nil, nil))
-        XCTAssertTrue(TaskGuide.sameStep("Click the File menu", rect.offsetBy(dx: 2, dy: 0), as: "Click File", rect))
-        XCTAssertFalse(TaskGuide.sameStep("Click New Folder", rect.offsetBy(dx: 0, dy: 60), as: "Click File", rect))
-        XCTAssertTrue(TaskGuide.sameStep("Press return", nil, as: "press Return", nil))
-        XCTAssertTrue(TaskGuide.grade(boxShown: false))
-        XCTAssertFalse(TaskGuide.grade(boxShown: true))
-    }
-
     func testDoubtWithoutStepsStillDecodesAndATaskKeepsThem() throws {
         let plain = try JSONEncoder().encode(Doubt(app: "a", topic: "t", question: "q", nudge: "n"))
         XCTAssertFalse(String(decoding: plain, as: UTF8.self).contains("steps"))
@@ -184,12 +127,5 @@ final class StudyTests: XCTestCase {
         var task = Doubt(app: "Finder", topic: "t", question: "q", nudge: "n")
         task.steps = ["Click File", "Click New Folder"]
         XCTAssertEqual(try JSONDecoder().decode(Doubt.self, from: JSONEncoder().encode(task)).steps?.count, 2)
-    }
-}
-
-private extension CGImage {
-    static var blank: CGImage? {
-        CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
     }
 }

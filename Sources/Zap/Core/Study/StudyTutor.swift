@@ -17,18 +17,6 @@ struct TutorReply: Decodable, Equatable {
     var item_ids: [Int]
 }
 
-/// One action of a guided task.
-struct GuideStep: Decodable, Equatable {
-    var instruction: String
-    var item_ids: [Int]
-    /// Gemini's own [ymin, xmin, ymax, xmax] box, 0-1000 on the screenshot, for targets with no listed item.
-    var box_2d: [Int]?
-    var confidence: Double
-    var done: Bool
-    var topic: String
-    var goal: String
-}
-
 struct Turn: Identifiable, Equatable {
     let id = UUID()
     var student: String
@@ -84,53 +72,6 @@ struct StudyTutor {
         return try await json(Diagnosis.self, prompt: prompt, schema: schema, image: snapshot.image, audio: audio)
     }
 
-    /// The next single action toward a task, checked against the screen as it is now.
-    func guideStep(goal: String, audio: Data?, done: [String], snapshot: StudySnapshot) async throws -> GuideStep {
-        let steps = done.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
-        let prompt = """
-        App: \(snapshot.appName)
-        The learner wants to learn to do this task themselves: \(goal.isEmpty ? "(spoken, in the attached audio)" : goal)
-        Steps already shown to them:
-        \(steps.isEmpty ? "(none yet)" : steps)
-
-        The screenshot is the screen NOW. If an earlier step was not done or went wrong, work from what is on screen.
-        Items:
-        \(ScreenItems.promptList(snapshot.items))
-
-        Reply with JSON. done: true only if the screen shows the task is finished. instruction: the next single \
-        physical action (one click, one key or one short thing to type), at most 15 words, naming the control as it \
-        appears; if done, one sentence saying what they achieved. item_ids: the one listed item to act on; empty if \
-        done or no listed item is the target. Never invent item numbers. box_2d: only when the target is not listed \
-        (an icon with no text, for example), its box as [ymin, xmin, ymax, xmax] scaled 0-1000 on the screenshot; \
-        otherwise empty. confidence: 0 to 1 for the target. topic: 2-5 words in English naming the skill. goal: the \
-        task restated in one line. If the task cannot be done from this screen, say where to go first.
-        """
-        let schema: [String: Any] = [
-            "type": "OBJECT",
-            "properties": [
-                "instruction": ["type": "STRING"],
-                "item_ids": ["type": "ARRAY", "items": ["type": "INTEGER"]],
-                "box_2d": ["type": "ARRAY", "items": ["type": "INTEGER"]],
-                "confidence": ["type": "NUMBER"],
-                "done": ["type": "BOOLEAN"],
-                "topic": ["type": "STRING"],
-                "goal": ["type": "STRING"],
-            ],
-            "required": ["instruction", "item_ids", "confidence", "done", "topic", "goal"],
-        ]
-        // The stronger model first: picking the right small control matters more here than in a hint.
-        return try await json(GuideStep.self, prompt: prompt, schema: schema, image: snapshot.image, audio: audio,
-                              models: Self.models.reversed())
-    }
-
-    /// A 0-1000 [ymin, xmin, ymax, xmax] box on a whole-display screenshot, in global top-left points.
-    static func rect(box: [Int], display: CGRect) -> CGRect? {
-        guard box.count == 4, box[2] > box[0], box[3] > box[1] else { return nil }
-        let v = box.map { CGFloat(min(max($0, 0), 1000)) / 1000 }
-        return CGRect(x: display.minX + v[1] * display.width, y: display.minY + v[0] * display.height,
-                      width: (v[3] - v[1]) * display.width, height: (v[2] - v[0]) * display.height)
-    }
-
     enum Rung: Int, Codable { case nudge = 1, concept = 2, solution = 3 }
 
     func reply(to message: String, diagnosis: Diagnosis, thread: [Turn], snapshot: StudySnapshot) async throws -> TutorReply {
@@ -176,9 +117,8 @@ struct StudyTutor {
         thread.map { "Student: \($0.student)\nTutor: \($0.tutor)\n" }.joined()
     }
 
-    private func json<T: Decodable>(_ type: T.Type, prompt: String, schema: [String: Any], image: CGImage, audio: Data?,
-                                    models: [String] = models) async throws -> T {
-        let text = try await send(prompt: prompt, schema: schema, image: image, audio: audio, models: models)
+    private func json<T: Decodable>(_ type: T.Type, prompt: String, schema: [String: Any], image: CGImage, audio: Data?) async throws -> T {
+        let text = try await send(prompt: prompt, schema: schema, image: image, audio: audio)
         return try Self.decode(type, from: text)
     }
 
@@ -189,7 +129,7 @@ struct StudyTutor {
         return try JSONDecoder().decode(type, from: Data(text[start...end].utf8))
     }
 
-    private func send(prompt: String, schema: [String: Any]?, image: CGImage, audio: Data?, models: [String]) async throws -> String {
+    private func send(prompt: String, schema: [String: Any]?, image: CGImage, audio: Data?) async throws -> String {
         let key = AppSettings.normalizeSingleLineSecret(await AppSettings.shared.snapshot().apiKey(for: .gemini) ?? "")
         guard !key.isEmpty else { throw StudyError("Add your Gemini API key in Settings.") }
         let nsImage = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
@@ -211,7 +151,7 @@ struct StudyTutor {
         ])
 
         var lastError: Error = StudyError("No reply from Gemini.")
-        for model in models {
+        for model in Self.models {
             var request = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent")!)
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

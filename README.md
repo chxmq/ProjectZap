@@ -7,8 +7,14 @@ Show your AI what's on screen and what you said.
 > Status: in development. The learning flow is written; full end-to-end testing is still pending.
 
 ## Carried over vs built at Code Rush
-- **Carried over:** our earlier macOS app (screen and audio capture, AI providers, voice, Live Guide, history, settings), with its enterprise module removed and its folders regrouped. It arrived in commit `ac5d0f2` ("feat: introduce ZAP Study…") together with the first version of the learning flow.
-- **Built at Code Rush:** the learning flow (`Core/Study/`, `UI/Study/`, its wiring, tests and the demo), including **Learn a task** (`Core/Study/TaskGuide.swift`).
+- **Carried over from our earlier ZAP app:** screen and audio capture, AI providers, the HUD, Ask, Live, Capture, history and settings, with its enterprise module removed and its folders regrouped. It arrived in commit `ac5d0f2` together with the first version of the learning flow.
+- **Carried over from our earlier Waylo project** ([waylo-1/waylo-agent-client](https://github.com/waylo-1/waylo-agent-client), macOS client): the on-screen guide engine in `Sources/Zap/Guide/` (planning, the accessibility, OCR and vision target finder, click detection, the overlay, voice, and the notch panel).
+- **Built at Code Rush:**
+  - the learning flow (`Core/Study/`, `UI/Study/`, tests, demo);
+  - Waylo's backend replaced by direct Gemini calls with its prompts (`Guide/ai/WayloAPIClient.swift`, `WayloPrompts.swift`) and memories kept on this Mac;
+  - guidance that backs off as you learn a task (`Guide/guidance/LearnerProgress.swift`);
+  - finished guides graded into spaced revision;
+  - the engine wired into the HUD, menu and hotkeys.
 
 ## Problem
 A learner stuck on anything on screen (an error, a sum, a diagram, a new app) has to retype or screenshot it before an AI tool can help, and often just gets the answer.
@@ -16,12 +22,18 @@ A learner stuck on anything on screen (an error, a sum, a diagram, a new app) ha
 ## Goal
 Press a hotkey, say the doubt on any subject, see the relevant text highlighted on screen when there is some, get hints before answers, and revisit it later.
 
-**Learn a task** (switch at the top of the panel): say or type what you want to learn to do in any Mac app, such as "make a new folder and rename it".
-1. Zap boxes the control to use next on the real screen and moves on by itself when you click it or press Return.
-2. **Now you try:** do it again with no boxes. Hint gives the next step in words; pressing it again on the same step shows the box.
-3. Finishing without the box counts as remembered. The task joins the 1 → 3 → 7 day revision, where Practise it on screen starts it again.
+**Learn a task in any Mac app** (⌘⇧G, the HUD's Guide link, hold the right ⌘ key and speak, or the Study panel's "Learn a task"):
+1. Zap plans the task against what is on screen. It boxes the control to use next, says the step aloud, and moves on when you click it or press the key.
+2. If a control can't be found, it scrolls with you, asks Gemini to relabel or replan from a screenshot, or highlights the area and describes where to look.
+3. **It helps less as you learn:**
+   - runs 1–2: full spoken steps and the box;
+   - runs 3–4: a short cue;
+   - run 5 on: you try first, and the box appears only if you wait.
+4. Finished tasks join the 1 → 3 → 7 day revision. "Practise it on screen" reruns one in try-first mode, and finishing without help counts as remembered.
 
-The model picks from on-screen text and controls whose positions Zap measured itself (OCR and Accessibility). Only for an unlabelled icon does it give its own box, which Zap snaps to the real control under it.
+Targets come from the app's accessibility tree and on-device OCR first, scored against the step's label. Gemini's box is used only above a confidence floor; otherwise Zap highlights the containing area and describes it.
+
+Hotkeys: ⌘⇧; HUD · ⌘⇧A Ask · ⌘⇧L Live · ⌘⇧C Capture · ⌘⇧G Guide · ⌘⇧Space Study · hold right ⌘ to say a task · Esc stops a guide.
 
 ## Setup (macOS 14+, Xcode)
 ```bash
@@ -36,6 +48,7 @@ Add your own Google Gemini API key in Settings. Debug builds (the default) store
 Sources/Zap/
   App/                 app entry point and coordinator
   Core/Study/          learning flow: capture, tutor, doubt log
+  Guide/               on-screen guide engine (from Waylo): plan, find, point, verify, back off
   Core/Capture/        screen, audio and hotkeys
   Core/Intelligence/   AI providers, screen reading, voice, guide, automation
   Core/Pipeline/       context bundle

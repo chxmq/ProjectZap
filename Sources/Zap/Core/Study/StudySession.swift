@@ -44,15 +44,14 @@ final class StudySession: ObservableObject {
         solved = false; busy = false
     }
 
-    /// Starts or stops the mic. The recording goes to `onAudio` when given (a spoken task), else it is asked as a doubt.
-    func toggleRecording(onAudio: ((Data?) async -> Void)? = nil) {
+    func toggleRecording() {
         if recording {
             recording = false
             guard let url = recorder.stop() else { return }
             cue("Pop")
             let audio = try? Data(contentsOf: url)
             try? FileManager.default.removeItem(at: url)
-            Task { if let onAudio { await onAudio(audio) } else { await ask(audio: audio) } }
+            Task { await ask(audio: audio) }
         } else {
             Task {
                 guard await AVCaptureDevice.requestAccess(for: .audio) else {
