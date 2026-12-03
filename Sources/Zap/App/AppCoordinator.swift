@@ -87,7 +87,7 @@ final class AppCoordinator: ObservableObject {
 
     // MARK: - Setup
 
-    // MARK: - ZAP Study
+    // MARK: - Study
 
     /// The panel is non-activating, so the student's app keeps focus and can be read as it is.
     func showStudy() {
@@ -115,7 +115,7 @@ final class AppCoordinator: ObservableObject {
         if revisionWindow == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 580),
                                   styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-            window.title = "ZAP Study: Revision"
+            window.title = "Zap: Revision"
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: RevisionView(store: study.store))
             window.center()
@@ -363,7 +363,7 @@ final class AppCoordinator: ObservableObject {
         }
         let host = NSHostingController(rootView: StudySettingsView())
         let window = NSWindow(contentViewController: host)
-        window.title = "ZAP Study: Settings"
+        window.title = "Zap: Settings"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.isReleasedWhenClosed = false
         window.center()

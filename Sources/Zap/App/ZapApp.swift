@@ -10,7 +10,7 @@ struct ZapApplication: App {
 
     var body: some Scene {
         MenuBarExtra {
-            Button("Ask ZAP Study  ⌘⇧Space") { appDelegate.coordinator.showStudy() }
+            Button("Ask Zap  ⌘⇧Space") { appDelegate.coordinator.showStudy() }
             Button("Revision Log") { appDelegate.coordinator.openRevision() }
             Divider()
             Button("Settings…") {
@@ -19,14 +19,14 @@ struct ZapApplication: App {
             }
             .keyboardShortcut(",", modifiers: .command)
             Divider()
-            Button("Quit ZAP Study") {
+            Button("Quit Zap") {
                 NSApp.terminate(nil)
             }
             .keyboardShortcut("q", modifiers: .command)
         } label: {
             Image(systemName: "bolt.fill")
                 .symbolRenderingMode(.monochrome)
-                .accessibilityLabel("ZAP Study")
+                .accessibilityLabel("Zap")
         }
         .menuBarExtraStyle(.menu)
     }

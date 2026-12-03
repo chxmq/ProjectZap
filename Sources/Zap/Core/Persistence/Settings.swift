@@ -195,7 +195,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
 
     var displayName: String {
         switch self {
-        case .study: "ZAP Study"
+        case .study: "Open Zap"
         case .toggleHUD: "Toggle Zap HUD"
         case .captureContext: "Capture Context"
         case .ask: "Ask About Screen"
