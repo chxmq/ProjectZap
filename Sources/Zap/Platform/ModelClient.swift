@@ -107,6 +107,14 @@ enum ModelClient {
             throw ZapError("Add your \(provider.displayName) API key in Settings → AI Provider.")
         }
 
+        // Zap reads the screen: a local model that can't take images would answer blind.
+        if provider == .ollama, !request.images.isEmpty, let ollama = OllamaService(baseString: route.ollamaBaseURL) {
+            let model = job.models(for: provider, chosen: route.chosenModel)[0]
+            if (try? await ollama.seesImages(model)) == false {
+                throw ZapError("\(model) can't read images, and Zap works from your screen. Pick a vision model such as \(LLMBackend.ollama.defaultModel) in Settings → AI Provider.")
+            }
+        }
+
         var lastError: Error = ZapError("No reply from \(provider.displayName).")
         for model in job.models(for: provider, chosen: route.chosenModel) {
             guard let url = route.endpoint(model: model) else {

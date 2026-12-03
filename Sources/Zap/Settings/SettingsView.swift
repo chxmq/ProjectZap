@@ -696,7 +696,7 @@ private struct OllamaConfigView: View {
                 } else {
                     Picker("", selection: $settings.llmModel) {
                         ForEach(installedModels) { model in
-                            Text("\(model.name)  ·  \(model.humanSize)")
+                            Text("\(model.name)  ·  \(model.humanSize)\(model.seesImages == false ? "  ·  text only" : model.seesImages == true ? "  ·  sees images" : "")")
                                 .tag(model.name)
                         }
                         if !installedModels.contains(where: { $0.name == settings.llmModel }) {
@@ -707,7 +707,13 @@ private struct OllamaConfigView: View {
                     .labelsHidden()
                     .frame(maxWidth: 320)
                 }
-                Text("Recommended: `qwen3.5:9b` for a 16 GB Mac. With 32 GB or more, `qwen3.8:27b` (~18 GB) points more precisely.")
+                if installedModels.first(where: { $0.name == settings.llmModel })?.seesImages == false {
+                    Label("`\(settings.llmModel)` can't read images. Zap works from your screen, so pick a vision model.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(ZapTheme.amber)
+                }
+                Text("Recommended: `qwen3.5:9b` for a 16 GB Mac. With 32 GB or more, `qwen3.8:27b` (~18 GB) points more precisely. Both read images.")
                     .font(.system(size: 11))
                     .foregroundStyle(ZapTheme.inkSoft)
             }

@@ -160,11 +160,11 @@ Pick the AI provider in Settings → AI Provider. Every call goes to the provide
 | Google Gemini (default) | `gemini-4-hydrogen`, then `gemini-3.5-flash-lite` (recovery: `gemini-3.8-flash`) | `gemini-3.5-flash-lite` | 0–1000 grid |
 | Anthropic | `claude-opus-5-5`, then `claude-sonnet-5-5` | `claude-haiku-5-5` | pixels |
 | OpenAI | `gpt-6.1-terra`, then `gpt-6-luna` | `gpt-6-luna` | 0–1000 grid |
-| Groq | `qwen/qwen3.8-27b` (preview) | same | 0–1000 grid |
+| Groq | `qwen/qwen3.8-27b` | same | 0–1000 grid |
 | Ollama, on this Mac | `qwen3.5:9b` (16 GB Mac) or `qwen3.8:27b` (32 GB+) | same | 0–1000 grid |
 | Any OpenAI-compatible server | the model you name | same | 0–1000 grid |
 
-A model you type or choose in Settings goes first; the provider's own chain stands behind it.
+Every listed model reads images, because Zap works from screenshots (checked on each provider's model page, December 2026). Gemini 4 Neon and Carbon are in the Settings menu too. A model you type or choose goes first, with the provider's own chain behind it; a local Ollama model that can't read images is refused with a message instead of answering blind.
 
 ## Team
 - Yash Saraogi ([@chxmq](https://github.com/chxmq))

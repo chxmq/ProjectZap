@@ -48,12 +48,13 @@ enum LLMBackend: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Current models worth picking, best first. Any other id can still be typed in.
+    /// Current models worth picking, best first; every one reads images (checked on each provider's
+    /// model page, December 2026). Any other id can still be typed in.
     var suggestedModels: [String] {
         switch self {
         case .openAI: ["gpt-6.1-terra", "gpt-6-luna"]
         case .anthropic: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"]
-        case .gemini: ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+        case .gemini: ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
         case .groq: ["qwen/qwen3.8-27b"]
         case .ollama: ["qwen3.5:9b", "qwen3.8:27b", "qwen3.5:4b"]
         case .customLocal: []

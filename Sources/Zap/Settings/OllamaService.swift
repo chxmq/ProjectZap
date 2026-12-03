@@ -34,8 +34,10 @@ struct OllamaService {
     // MARK: - /api/tags
 
     struct InstalledModel: Hashable, Identifiable {
-        let name: String          // e.g. "qwen3-vl:8b"
+        let name: String          // e.g. "qwen3.5:9b"
         let sizeBytes: Int64      // on-disk size
+        /// Whether Ollama lists "vision" for it; nil when this Ollama does not report capabilities.
+        var seesImages: Bool?
         var id: String { name }
         var humanSize: String {
             ByteCountFormatter.string(fromByteCount: sizeBytes, countStyle: .file)
@@ -55,11 +57,27 @@ struct OllamaService {
         }
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         let models = json?["models"] as? [[String: Any]] ?? []
-        return models.compactMap { dict in
+        var installed = models.compactMap { dict -> InstalledModel? in
             guard let name = dict["name"] as? String else { return nil }
-            let size = Self.int64(from: dict["size"]) ?? 0
-            return InstalledModel(name: name, sizeBytes: size)
+            return InstalledModel(name: name, sizeBytes: Self.int64(from: dict["size"]) ?? 0)
         }
+        for i in installed.indices { installed[i].seesImages = try? await seesImages(installed[i].name) }
+        return installed
+    }
+
+    // MARK: - /api/show
+
+    /// Zap works from screenshots, so a model must take images. Nil when Ollama does not say.
+    func seesImages(_ model: String) async throws -> Bool? {
+        var req = URLRequest(url: baseURL.appendingPathComponent("api/show"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 4
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["model": model])
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode) else { return nil }
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return (json?["capabilities"] as? [String]).map { $0.contains("vision") }
     }
 
     /// Best-effort `Any → Int64`. JSONSerialization always produces
