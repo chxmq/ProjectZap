@@ -26,7 +26,6 @@ final class CoordinateResolver {
     struct Resolution {
         let axPoint: CGPoint
         /// Replacement step instruction. No layer sets it today, so it is always empty.
-        let updatedInstruction: String
         /// The AX element when an AX layer resolved — lets the engine read its
         /// state (e.g. a toggle that is already on) before pointing.
         var axElement: AXUIElement? = nil
@@ -125,7 +124,7 @@ final class CoordinateResolver {
            let sheet = AXTreeReader.shared.targetFocusedDialogElement(),
            let slider = AXTreeReader.shared.firstElementOfRole(["AXSlider", "AXValueIndicator"], under: sheet) {
             DebugLogger.log("RESOLVE", "MODAL slider by role → \(slider.role) box \(Int(slider.frame.width))x\(Int(slider.frame.height)) at (\(Int(slider.center.x)),\(Int(slider.center.y)))")
-            return Resolution(axPoint: slider.center, updatedInstruction: "",
+            return Resolution(axPoint: slider.center,
                               axElement: slider.axElement, targetFrame: slider.frame)
         }
 
@@ -159,7 +158,7 @@ final class CoordinateResolver {
                 GuideClient.shared.storeLabel(appName: TargetAppTracker.shared.targetName,
                                                  stepDescription: cacheKey, axLabel: accessibleName)
             }
-            return Resolution(axPoint: el.center, updatedInstruction: "",
+            return Resolution(axPoint: el.center,
                               axElement: el.axElement, targetFrame: el.frame)
         }
 
@@ -174,7 +173,7 @@ final class CoordinateResolver {
                                            instruction: stepInstruction, image: image, screen: screen,
                                            region: screenRegion, preferRect: effectivePreferRect,
                                            restrictRect: axRestrict) {
-                return Resolution(axPoint: hit.point, updatedInstruction: "", targetFrame: hit.frame,
+                return Resolution(axPoint: hit.point, targetFrame: hit.frame,
                                   alternates: hit.alternates)
             }
         }
@@ -273,13 +272,13 @@ final class CoordinateResolver {
                                            restrictRect: axRestrict) {
                 DebugLogger.log("RESOLVE", "AX ambiguous for text target '\(targetLabel)' — OCR resolved it confidently, preferring OCR over \(found.alternates.count + 1) badges")
                 DebugLogger.logResolution("L1-OCR (ambiguity override)", found: true, point: ocr.point, label: targetLabel)
-                return Resolution(axPoint: ocr.point, updatedInstruction: "", targetFrame: ocr.frame,
+                return Resolution(axPoint: ocr.point, targetFrame: ocr.frame,
                                   alternates: ocr.alternates)
             }
 
             print("[Resolver] L0 AX hit '\(element.title)' \(element.center)")
             DebugLogger.logResolution("L0-AX", found: true, point: element.center, label: "\(element.title) [\(element.role)]")
-            return Resolution(axPoint: element.center, updatedInstruction: "",
+            return Resolution(axPoint: element.center,
                               axElement: element.axElement,
                               targetFrame: element.frame,
                               alternates: found.alternates.map(\.center))
@@ -318,7 +317,7 @@ final class CoordinateResolver {
         if (targetType == .icon || targetLabel.isEmpty), let element = descMatch {
             print("[Resolver] L0 AX hit (desc) '\(element.title)' \(element.center)")
             DebugLogger.logResolution("L0-AX-desc", found: true, point: element.center, label: element.title)
-            return Resolution(axPoint: element.center, updatedInstruction: "",
+            return Resolution(axPoint: element.center,
                               axElement: element.axElement, targetFrame: element.frame)
         }
         print("[Resolver] L0 AX miss")
@@ -331,7 +330,7 @@ final class CoordinateResolver {
             if let hit = await locateByOCR(targetLabel: targetLabel, elementDescription: elementDescription,
                                            instruction: stepInstruction, image: image, screen: screen,
                                            region: screenRegion, preferRect: effectivePreferRect) {
-                return Resolution(axPoint: hit.point, updatedInstruction: "", targetFrame: hit.frame,
+                return Resolution(axPoint: hit.point, targetFrame: hit.frame,
                                   alternates: hit.alternates)
             }
         }
@@ -362,7 +361,7 @@ final class CoordinateResolver {
                     if !cacheKey.isEmpty {
                         GuideClient.shared.storeLabel(appName: appName, stepDescription: cacheKey, axLabel: name)
                     }
-                    return Resolution(axPoint: el.center, updatedInstruction: "",
+                    return Resolution(axPoint: el.center,
                                       axElement: el.axElement, targetFrame: el.frame)
                 }
             }
@@ -381,7 +380,7 @@ final class CoordinateResolver {
                                              restrictRect: axRestrict) else { continue }
                 DebugLogger.log("RESOLVE", "LABEL_CACHE_HIT, skipped L3 — '\(candidate)' \(element.center)")
                 DebugLogger.logResolution("label-cache-AX", found: true, point: element.center, label: candidate)
-                return Resolution(axPoint: element.center, updatedInstruction: "",
+                return Resolution(axPoint: element.center,
                                   axElement: element.axElement, targetFrame: element.frame)
             }
             // The shallow read caps at depth 14, so a web app's deeply-nested
@@ -393,7 +392,7 @@ final class CoordinateResolver {
                 if let el = await AXTreeReader.shared.deepFindByName(candidate, restrictRect: axRestrict) {
                     DebugLogger.log("RESOLVE", "LABEL_CACHE_HIT via DEEP AX — '\(candidate)' \(el.center)")
                     DebugLogger.logResolution("label-cache-deepAX", found: true, point: el.center, label: candidate)
-                    return Resolution(axPoint: el.center, updatedInstruction: "",
+                    return Resolution(axPoint: el.center,
                                       axElement: el.axElement, targetFrame: el.frame)
                 }
             }
@@ -415,7 +414,7 @@ final class CoordinateResolver {
                                                          window: win, image: image, screen: screen),
                (webContentFrame?.insetBy(dx: -8, dy: -8).contains(pt) ?? true) {
                 DebugLogger.logResolution("icon-memory-loc", found: true, point: pt, label: concept)
-                return Resolution(axPoint: pt, updatedInstruction: "",
+                return Resolution(axPoint: pt,
                                   targetFrame: CGRect(x: pt.x - 24, y: pt.y - 24, width: 48, height: 48))
             }
         }
@@ -450,7 +449,7 @@ final class CoordinateResolver {
                let hit = colorDetector.find(colorName: colorName, in: image, on: screen,
                                             region: screenRegion, within: colorWindow) {
                 DebugLogger.logResolution("COLOR", found: true, point: hit.point, label: "\(colorName) blob")
-                return Resolution(axPoint: hit.point, updatedInstruction: "", targetFrame: hit.frame)
+                return Resolution(axPoint: hit.point, targetFrame: hit.frame)
             }
         }
 
@@ -509,7 +508,7 @@ final class CoordinateResolver {
             DebugLogger.log("RESOLVE", "APPROXIMATE region \(Int(frame.width))x\(Int(frame.height)) hint='\(r.hint)' — highlight area + describe")
             DebugLogger.logResolution("region+describe", found: true, point: CGPoint(x: frame.midX, y: frame.midY), label: r.hint)
             return Resolution(axPoint: CGPoint(x: frame.midX, y: frame.midY),
-                              updatedInstruction: "", targetFrame: frame,
+                              targetFrame: frame,
                               approximate: true, regionHint: r.hint)
         }
 
@@ -571,21 +570,17 @@ final class CoordinateResolver {
                     GuideClient.shared.storeLabel(appName: appName, stepDescription: cacheKey, axLabel: result.visionLabel)
                     DebugLogger.log("RESOLVE", "LABEL_CACHE_STORED: \(result.visionLabel)")
                 }
-                // Remember a textless icon's PIXELS (perceptual hash) and its
-                // spot in the window, so the next run can point there without
-                // a Gemini call. Near-exact, so it can't drift to a different
-                // control.
-                if (targetType == .icon || targetLabel.isEmpty), let bb = result.rawBBox, bb.count == 4,
-                   let crop = image.cropNormalized(x: bb[0] / 1000, y: bb[1] / 1000,
-                                                   w: (bb[2] - bb[0]) / 1000, h: (bb[3] - bb[1]) / 1000) {
+                // Remember where a textless icon sits in the window, so the next
+                // run can point there without a Gemini call (IconMemory checks
+                // the pixels are still the same before trusting it).
+                if targetType == .icon || targetLabel.isEmpty {
                     let concept = targetLabel.isEmpty ? elementDescription : targetLabel
-                    IconMemory.shared.remember(crop: crop, app: TargetAppTracker.shared.targetName, concept: concept)
                     if let win = AXTreeReader.shared.targetFocusedWindowFrame() {
                         IconMemory.shared.rememberLocation(app: TargetAppTracker.shared.targetName, concept: concept,
                                                            axPoint: point, window: win, image: image, screen: screen)
                     }
                 }
-                return Resolution(axPoint: point, updatedInstruction: "", targetFrame: result.axFrame)
+                return Resolution(axPoint: point, targetFrame: result.axFrame)
             }
             // Couldn't pin the icon at all — but if Gemini gave the containing
             // group + a locator, highlight that area and talk the user onto it

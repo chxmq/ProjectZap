@@ -71,7 +71,7 @@ struct NotchView: View {
 
     @ViewBuilder
     private var content: some View {
-        if engine.isRunning || engine.awaitingInput {
+        if engine.isRunning {
             GuideSection(engine: engine)
         } else if engine.state == .complete {
             DoneSection(engine: engine) { engine.state = .idle; notch.clear() }

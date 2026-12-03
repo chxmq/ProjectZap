@@ -12,7 +12,6 @@ enum GuideModule {
         started = true
         // Which real app the learner is working in (never Zap itself).
         TargetAppTracker.shared.start()
-        Task.detached(priority: .utility) { await IconMemory.shared.syncFromBackend() }
         MicHandler.shared.requestPermission()
         registerKeys()
     }

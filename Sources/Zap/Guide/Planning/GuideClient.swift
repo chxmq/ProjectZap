@@ -130,15 +130,6 @@ final class GuideClient {
         memory.pick(app: app, stepKey: stepKey)
     }
 
-    func storeIconHash(app: String, concept: String, hash: String) {
-        guard !app.isEmpty, !concept.isEmpty, !hash.isEmpty else { return }
-        memory.saveIconHash(hash, app: app, concept: concept)
-    }
-
-    func syncIconHashes() async -> [(app: String, concept: String, hashes: [String])] {
-        memory.iconHashes()
-    }
-
     // MARK: - Gemini
 
     private func gemini(system: String?, prompt: String, imageBase64: String? = nil, json: Bool,
@@ -202,13 +193,12 @@ final class GuideClient {
     }
 }
 
-/// Plans, labels, picks and icon hashes learned on this Mac, in one JSON file.
+/// Plans, labels and picks learned on this Mac, in one JSON file.
 final class GuideMemory: @unchecked Sendable {
     private struct Store: Codable {
         var plans: [String: GuidePlan] = [:]
         var labels: [String: String] = [:]
         var picks: [String: [Double]] = [:]
-        var icons: [String: [String]] = [:]
     }
 
     private let lock = NSLock()
@@ -240,22 +230,6 @@ final class GuideMemory: @unchecked Sendable {
         read { s in s.picks["\(app)|\(stepKey)"].flatMap { $0.count == 2 ? ($0[0], $0[1]) : nil } }
     }
     func savePick(app: String, stepKey: String, x: Double, y: Double) { write { $0.picks["\(app)|\(stepKey)"] = [x, y] } }
-
-    func saveIconHash(_ hash: String, app: String, concept: String) {
-        write { s in
-            let key = "\(app)|\(concept)"
-            if !(s.icons[key] ?? []).contains(hash) { s.icons[key, default: []].append(hash) }
-        }
-    }
-
-    func iconHashes() -> [(app: String, concept: String, hashes: [String])] {
-        read { s in
-            s.icons.compactMap { key, hashes in
-                let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
-                return parts.count == 2 ? (parts[0], parts[1], hashes) : nil
-            }
-        }
-    }
 
     private func read<T>(_ body: (Store) -> T) -> T {
         lock.lock(); defer { lock.unlock() }

@@ -25,8 +25,6 @@ final class GuidanceEngine: ObservableObject {
     @Published var stepCount = 0
     @Published var currentInstruction = ""
     @Published var statusMessage = ""
-    /// Always false; NotchView still reads it.
-    var awaitingInput: Bool { false }
 
     private var steps: [Step] = []
     private var taskName = ""
@@ -760,7 +758,6 @@ final class GuidanceEngine: ObservableObject {
                 return
             }
 
-            applyUpdatedInstruction(resolution.updatedInstruction)
 
             // Several confident, distinct matches — never guess. Show numbered
             // badges on all of them and let the user click the right one (or
@@ -1702,34 +1699,13 @@ final class GuidanceEngine: ObservableObject {
     /// (a deleted email's trash icon), so the live screen can't be used.
     private func learnIconPixels(at clickAX: CGPoint, step: Step, element: AXElementInfo?) {
         guard let capture = lastStepCapture else { return }
-        let screen = capture.screen
-        guard screen.frame.width > 1, screen.frame.height > 1 else { return }
-
-        // AX-global point → normalized (0–1) in the captured image (top-left).
-        let axTop = ScreenCoordinates.primaryHeight - screen.frame.maxY
-        let nx = (clickAX.x - screen.frame.minX) / screen.frame.width
-        let ny = (clickAX.y - axTop) / screen.frame.height
-        guard (0...1).contains(nx), (0...1).contains(ny) else { return }
-
-        // Crop the clicked element's box when it's icon-sized, else a ~46pt box
-        // centred on the click (icons are small; a big AX container would hash
-        // the whole toolbar, not the glyph).
-        var halfW = 23.0 / Double(screen.frame.width)
-        var halfH = 23.0 / Double(screen.frame.height)
-        if let f = element?.frame, f.width <= 64, f.height <= 64, f.width > 6, f.height > 6 {
-            halfW = Double(f.width) / 2 / Double(screen.frame.width)
-            halfH = Double(f.height) / 2 / Double(screen.frame.height)
-        }
-        guard let crop = capture.image.cropNormalized(x: Double(nx) - halfW, y: Double(ny) - halfH,
-                                                      w: halfW * 2, h: halfH * 2) else { return }
         let concept = step.targetLabel.isEmpty ? step.elementDescription : step.targetLabel
-        IconMemory.shared.remember(crop: crop, app: TargetAppTracker.shared.targetName, concept: concept)
-        // Also remember WHERE it is, so next run points at it with no vision call.
+        // Remember WHERE it is, so next run points at it with no vision call.
         if let win = AXTreeReader.shared.targetFocusedWindowFrame() {
             IconMemory.shared.rememberLocation(app: TargetAppTracker.shared.targetName, concept: concept,
                                                axPoint: clickAX, window: win, image: capture.image, screen: capture.screen)
         }
-        DebugLogger.log("CORRECT", "learned ICON PIXELS + LOCATION for '\(concept)'")
+        DebugLogger.log("CORRECT", "learned icon location for '\(concept)'")
     }
 
     /// Shared "click landed → move on" handler. Shows an immediate spinner at

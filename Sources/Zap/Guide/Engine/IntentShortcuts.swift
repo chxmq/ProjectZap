@@ -91,7 +91,7 @@ enum IntentShortcuts {
     /// "ok", "waylo". Applied repeatedly (they stack: "hey waylo can you …").
     private static func stripFiller(_ text: String) -> String {
         var s = text.trimmingCharacters(in: .whitespaces)
-        let fillers = #"^(?:hey\s+|ok\s+|okay\s+|so\s+|um\s+|waylo[,\s]+|please\s+|can you\s+|could you\s+|would you\s+|will you\s+|i want to\s+|i wanna\s+|i'd like to\s+|i would like to\s+|let's\s+|lets\s+|help me\s+)"#
+        let fillers = #"^(?:hey\s+|ok\s+|okay\s+|so\s+|um\s+|zap[,\s]+|please\s+|can you\s+|could you\s+|would you\s+|will you\s+|i want to\s+|i wanna\s+|i'd like to\s+|i would like to\s+|let's\s+|lets\s+|help me\s+)"#
         while let r = s.range(of: fillers, options: [.regularExpression, .caseInsensitive]) {
             s = String(s[r.upperBound...]).trimmingCharacters(in: .whitespaces)
         }
