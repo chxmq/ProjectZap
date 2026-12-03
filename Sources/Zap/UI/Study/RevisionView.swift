@@ -1,0 +1,71 @@
+import SwiftUI
+
+/// The stuck log, and "find it again": the saved screen is shown unmarked
+/// and the student clicks the faulty part. Checked locally, no AI call.
+struct RevisionView: View {
+    @ObservedObject var store: DoubtStore
+    @State private var selected: UUID?
+    @State private var verdict: Bool?
+
+    private var doubt: Doubt? { store.doubts.first { $0.id == selected } }
+
+    var body: some View {
+        NavigationSplitView {
+            List(store.doubts, selection: $selected) { d in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(d.topic).font(.headline)
+                    Text("\(d.solved ? "Fixed" : "Open") · hint level \(d.rung) · \(d.due <= Date() ? "due now" : "due \(d.due.formatted(.relative(presentation: .named)))")")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .tag(d.id)
+                .contextMenu { Button("Delete", role: .destructive) { store.delete(d) } }
+            }
+            .frame(minWidth: 240)
+        } detail: {
+            if let d = doubt { practice(d) } else {
+                Text(store.doubts.isEmpty ? "Your doubts will collect here." : "Pick a doubt to find it again.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(minWidth: 860, minHeight: 540)
+        .onChange(of: selected) { verdict = nil }
+    }
+
+    @ViewBuilder
+    private func practice(_ d: Doubt) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(d.question).font(.title3.bold())
+            Text("Click the part of this screen where the problem was.").foregroundStyle(.secondary)
+            if let image = store.image(for: d), let box = d.box {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                    .overlay(GeometryReader { geo in
+                        let target = CGRect(x: box.minX * geo.size.width, y: box.minY * geo.size.height,
+                                            width: box.width * geo.size.width, height: box.height * geo.size.height)
+                        ZStack(alignment: .topLeading) {
+                            Color.clear.contentShape(Rectangle()).onTapGesture { point in
+                                guard verdict == nil else { return }
+                                let hit = target.insetBy(dx: -14, dy: -10).contains(point)
+                                verdict = hit
+                                var updated = d
+                                updated.review(correct: hit)
+                                store.upsert(updated)
+                            }
+                            if let verdict {
+                                RoundedRectangle(cornerRadius: 5).stroke(verdict ? Color.green : Color.orange, lineWidth: 3)
+                                    .frame(width: target.width + 10, height: target.height + 8)
+                                    .offset(x: target.minX - 5, y: target.minY - 4)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                    })
+            }
+            if let verdict {
+                Text(verdict ? "Found it. Next review is further away." : "It was the boxed part. It comes back tomorrow.").bold()
+                Text(d.nudge)
+                Button("Try again") { self.verdict = nil }
+            }
+            Spacer()
+        }
+        .padding()
+    }
+}

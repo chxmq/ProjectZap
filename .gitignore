@@ -2,9 +2,11 @@
 .env
 .env.*
 !.env.example
-node_modules/
-dist/
 build/
 .build/
+.swiftpm/
+Package.resolved
 *.log
+*.dmg
+Sources/Zap/Resources/Zap.icns
 __pycache__/

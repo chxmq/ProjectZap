@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Zap app icon (reference)</title>
+  <desc>Canonical brand asset. The concentric rings echo the in-product "Guide Me"
+  spotlight that highlights the next tap target — the icon is a frozen frame of
+  Zap actively guiding the user. scripts/sync-zap-app-icon.sh rasterizes this
+  SVG into platform launcher icons.</desc>
+
+  <defs>
+    <!-- Base surface: deep cosmic plum, matches ZapSurface0 / ZapSurface1. -->
+    <linearGradient id="zapSurface" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%"   stop-color="#0d071a"/>
+      <stop offset="100%" stop-color="#050208"/>
+    </linearGradient>
+
+    <!-- Warm glow from the top-right, slightly stronger than v1 so the icon reads
+         as "lit from within" even at 48 px. -->
+    <radialGradient id="zapMarsHalo" cx="82%" cy="-8%" r="78%" fx="82%" fy="-8%">
+      <stop offset="0%"  stop-color="#ff5b3d" stop-opacity="0.52"/>
+      <stop offset="55%" stop-color="#ff5b3d" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Cool plasma undertone at the bottom-left keeps the brand's dual-accent. -->
+    <radialGradient id="zapPlasmaHalo" cx="8%" cy="108%" r="72%" fx="8%" fy="108%">
+      <stop offset="0%"  stop-color="#c965ff" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#c965ff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Subtle top sheen to give the squircle a tactile, lit-surface feel. -->
+    <linearGradient id="zapTopSheen" x1="0%" y1="0%" x2="0%" y2="55%">
+      <stop offset="0%"   stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- The lightning bolt: amber at the top, deepening into Mars red, bright
+         enough to punch through at tiny home-screen sizes. -->
+    <linearGradient id="zapBolt" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%"   stop-color="#ffe2a6"/>
+      <stop offset="40%"  stop-color="#ffb068"/>
+      <stop offset="100%" stop-color="#ff5b3d"/>
+    </linearGradient>
+
+    <!-- Soft Mars glow that hugs the bolt — reads as heat, not shadow. -->
+    <radialGradient id="zapBoltGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%"  stop-color="#ff7a4a" stop-opacity="0.55"/>
+      <stop offset="70%" stop-color="#ff5b3d" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- The guide ring: a gradient that brightens at the top-right to suggest
+         the pulse of the in-product breathing spotlight. -->
+    <linearGradient id="zapRingStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%"   stop-color="#ffa45e" stop-opacity="0.95"/>
+      <stop offset="50%"  stop-color="#ff5b3d" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#ff5b3d" stop-opacity="0.35"/>
+    </linearGradient>
+
+    <clipPath id="zapSquircle">
+      <rect x="0" y="0" width="1024" height="1024" rx="228" ry="228"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#zapSquircle)">
+    <!-- Background stack: base → halos → sheen. -->
+    <rect width="1024" height="1024" fill="url(#zapSurface)"/>
+    <rect width="1024" height="1024" fill="url(#zapMarsHalo)"/>
+    <rect width="1024" height="1024" fill="url(#zapPlasmaHalo)"/>
+    <rect width="1024" height="1024" fill="url(#zapTopSheen)"/>
+
+    <!-- ─── Guide rings ────────────────────────────────────────────────────
+         The product's hero moment is a glowing circle pulsing over the next
+         tap target. We freeze that moment on the icon. Two concentric rings
+         sit centred on the bolt: a fainter outer ring acting as an after-glow,
+         and a primary ring that carries the Mars gradient. -->
+    <g transform="translate(512 520)">
+      <!-- Outer after-glow (very faint, blurred via opacity + width). -->
+      <circle cx="0" cy="0" r="378"
+              fill="none"
+              stroke="#ffa45e"
+              stroke-opacity="0.14"
+              stroke-width="18"/>
+      <!-- Primary ring: the thing the user's eye lands on. -->
+      <circle cx="0" cy="0" r="318"
+              fill="none"
+              stroke="url(#zapRingStroke)"
+              stroke-width="22"
+              stroke-linecap="round"/>
+      <!-- A tiny "pulse head" — a single bright segment that sells the
+           idea that the ring is breathing, not static. Drawn as a short
+           arc at the 1-o'clock position using stroke-dasharray. -->
+      <circle cx="0" cy="0" r="318"
+              fill="none"
+              stroke="#ffe2a6"
+              stroke-width="22"
+              stroke-linecap="round"
+              stroke-dasharray="60 1938"
+              stroke-dashoffset="-180"
+              opacity="0.95"/>
+    </g>
+
+    <!-- ─── Lightning bolt ─────────────────────────────────────────────────
+         Positioned so the bolt sits visually centred inside the rings. The
+         group translation is calibrated against the bolt path's bounding box
+         (≈ 380 × 635), centre ≈ (190, 317). Target centre: (512, 520). -->
+    <g transform="translate(322 202)">
+      <!-- Soft heat halo under the bolt — reads as energy, not drop-shadow. -->
+      <ellipse cx="190" cy="317" rx="220" ry="300" fill="url(#zapBoltGlow)"/>
+      <!-- Bolt glyph, same silhouette as v1 for brand continuity. -->
+      <path fill="url(#zapBolt)" d="M 235.6 0 L 0 368.3 L 144.4 368.3 L 76 635 L 380 266.7 L 235.6 266.7 L 296.4 0 Z"/>
+      <!-- Crisp inner highlight on the upper-left edge — gives the bolt
+           a sense of volume at larger sizes without hurting tiny renders. -->
+      <path fill="#ffffff" fill-opacity="0.18"
+            d="M 235.6 0 L 12 346.5 L 35 346.5 L 255 22 Z"/>
+    </g>
+  </g>
+</svg>
