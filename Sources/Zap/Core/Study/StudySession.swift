@@ -106,7 +106,7 @@ final class StudySession: ObservableObject {
             if found.confidence < 0.4 || rects.isEmpty {
                 status = "Nothing to point at on screen. If the hint misses, add a few words and ask again."
             } else {
-                overlay.show(rects, on: shot, tint: .orange)
+                overlay.show(rects, on: shot, tint: ZapTheme.mars)
                 let union = rects.dropFirst().reduce(rects[0]) { $0.union($1) }
                 if let crop = store.saveCrop(of: shot, around: union, id: entry.id) {
                     entry.imageFile = crop.file
@@ -150,7 +150,7 @@ final class StudySession: ObservableObject {
             thread.append(Turn(student: message, tutor: answer.reply))
             replyText = ""
             solved = solved || answer.solved
-            if !answer.solved { overlay.show(found, on: shot, tint: .orange) }
+            if !answer.solved { overlay.show(found, on: shot, tint: ZapTheme.mars) }
             if var entry = record {
                 entry.solved = solved
                 if answer.gave_answer { entry.rung = StudyTutor.Rung.solution.rawValue }

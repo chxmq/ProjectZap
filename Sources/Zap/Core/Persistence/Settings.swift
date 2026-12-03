@@ -206,7 +206,7 @@ enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
 
     var description: String {
         switch self {
-        case .study: "Ask the tutor about what is on screen."
+        case .study: "Open Zap: ask about your screen, or say what to do."
         case .toggleHUD: "Show / hide the floating widget."
         case .captureContext: "Start (or stop) recording screen + voice."
         case .ask: "Open the Ask popover near the cursor."

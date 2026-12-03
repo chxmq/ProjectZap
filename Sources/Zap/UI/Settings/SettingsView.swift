@@ -6,12 +6,9 @@ import SwiftUI
 
 enum SettingsTab: String, CaseIterable, Identifiable {
     case provider
-    case capture
     case voice
     case language
-    case history
     case hotkeys
-    case overlay
     case privacy
 
     var id: String { rawValue }
@@ -19,12 +16,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .provider: "AI Provider"
-        case .capture: "Capture"
         case .voice: "Voice"
         case .language: "Language"
-        case .history: "History"
         case .hotkeys: "Hotkeys"
-        case .overlay: "Overlay"
         case .privacy: "Privacy"
         }
     }
@@ -32,12 +26,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .provider: "sparkles"
-        case .capture: "camera.metering.matrix"
         case .voice: "waveform.circle"
         case .language: "globe"
-        case .history: "clock.arrow.circlepath"
         case .hotkeys: "command"
-        case .overlay: "rectangle.on.rectangle"
         case .privacy: "lock.shield"
         }
     }
@@ -132,12 +123,9 @@ struct SettingsView: View {
     private var detail: some View {
         switch selected {
         case .provider: ProviderSection(settings: settings)
-        case .capture: CaptureSection(settings: settings)
         case .voice: VoiceSection(settings: settings)
         case .language: LanguageSection(settings: settings)
-        case .history: HistorySection()
         case .hotkeys: HotkeysSection(settings: settings)
-        case .overlay: OverlaySection(settings: settings)
         case .privacy: PrivacySection()
         }
     }
@@ -1431,17 +1419,13 @@ private struct HotkeysSection: View {
                 "Hotkeys",
                 title: "Bind",
                 italic: "anything.",
-                blurb: "Each command has its own global hotkey. Click a row, then press the keys you want — including modifiers."
+                blurb: "One hotkey opens Zap from any app. Click the row, then press the keys you want, including modifiers. Hold the right ⌘ key to speak instead."
             )
 
             GroupCard {
                 VStack(spacing: 10) {
-                    ForEach(HotkeyAction.allCases) { action in
-                        HotkeyRow(action: action, settings: settings)
-                        if action != HotkeyAction.allCases.last {
-                            Divider().opacity(0.08)
-                        }
-                    }
+                    // One way in: the hotkey that opens the notch panel.
+                    HotkeyRow(action: .study, settings: settings)
                 }
             }
 

@@ -4,77 +4,12 @@ import SwiftUI
 /// indicator while a guide runs); hover or click expands the full panel.
 struct NotchRootView: View {
     @ObservedObject var expansion: NotchExpansion
-    @ObservedObject private var engine = GuidanceEngine.shared
 
     var body: some View {
-        ZStack(alignment: .top) {
-            if expansion.expanded {
-                expandedPanel
-            } else if engine.isRunning {
-                // Display-only: the pill window is click-through so it can
-                // never block menu items beneath it. Open via menu-bar icon
-                // or ⌃⌥⌘W.
-                runningIndicator
-            }
-        }
-        .frame(width: 380)
-        .fixedSize(horizontal: false, vertical: true)
-        .preferredColorScheme(.dark)
-    }
-
-    // MARK: - Running: compact indicator that looks like the notch widened
-
-    private var runningIndicator: some View {
-        HStack(spacing: 0) {
-            // Left of notch: step counter.
-            HStack(spacing: 5) {
-                Circle().fill(Color.red).frame(width: 6, height: 6)
-                Text("\(engine.currentStepIndex + 1)/\(engine.stepCount)")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundColor(.white)
-            }
-            .frame(maxWidth: .infinity)
-
-            // The notch gap (kept clear so the real notch shows through).
-            Spacer().frame(width: NotchMetrics.current().width)
-
-            // Right of notch: equalizer.
-            EqualizerView(active: engine.state == .locating || engine.state == .showing)
-                .frame(maxWidth: .infinity)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: max(NotchMetrics.current().height, 28))
-        .background(BottomRoundedRectangle(radius: 11).fill(Color.black))
-    }
-
-    // MARK: - Expanded full panel
-
-    private var expandedPanel: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                Button {
-                    expansion.expanded = false
-                } label: {
-                    Image(systemName: "chevron.up")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.white.opacity(0.6))
-                }
-                .buttonStyle(.borderless)
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-
-            HomePanelView()
-        }
-        .frame(width: 360)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(BottomRoundedRectangle(radius: 18).fill(Color.black.opacity(0.95)))
-        .overlay(BottomRoundedRectangle(radius: 18).stroke(Color.white.opacity(0.08), lineWidth: 1))
+        ZapNotchView(expansion: expansion)
     }
 }
 
-/// A small animated audio-style equalizer.
 struct EqualizerView: View {
     var active: Bool
     @State private var phase = false

@@ -18,7 +18,7 @@ final class NotchPanelController: NSWindowController {
 
     static let expansion = NotchExpansion()
 
-    private let panelWidth: CGFloat = 380
+    private let panelWidth: CGFloat = ZapNotchView.width
 
     private var cancellables = Set<AnyCancellable>()
     private var clickOutsideMonitor: Any?
@@ -26,7 +26,7 @@ final class NotchPanelController: NSWindowController {
 
     convenience init() {
         let panel = NotchWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 380, height: 40),
+            contentRect: NSRect(x: 0, y: 0, width: ZapNotchView.width, height: 40),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false

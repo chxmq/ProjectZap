@@ -72,4 +72,15 @@ final class GuideTests: XCTestCase {
         XCTAssertFalse(grounded.contains("LEARNING SESSION"))
         XCTAssertTrue(WayloPrompts.desktopSystem.contains("targetLabel"))
     }
+
+    func testOneFieldRoutesTasksToTheGuideAndQuestionsToTheAnswer() {
+        for task in ["make a new folder on the Desktop", "How do I turn on dark mode?", "can you open Safari",
+                     "please send this photo on WhatsApp", "show me how to add a chart", "I want to change my wallpaper"] {
+            XCTAssertEqual(ZapIntent.classify(task), .task, task)
+        }
+        for question in ["what does this error mean?", "why is the total wrong", "where is the save button",
+                         "explain this graph", "is this email a scam?", "can you explain this?", "", "hello"] {
+            XCTAssertEqual(ZapIntent.classify(question), .ask, question)
+        }
+    }
 }

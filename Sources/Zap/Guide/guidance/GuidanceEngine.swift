@@ -103,6 +103,14 @@ final class GuidanceEngine: ObservableObject {
     private var signatureBeforeAction: String?
     private var lastActionChangedScreen = true
 
+    /// The task being guided, for the notch panel.
+    var currentTask: String { taskName }
+    /// The instruction after the current one, if any.
+    var nextInstruction: String? {
+        let i = currentStepIndex + 1
+        return steps.indices.contains(i) ? steps[i].instruction : nil
+    }
+
     /// How much help this run gives (backs off as the task is learned).
     @Published private(set) var fade: GuideFade = .full
     /// Set before starting a guide to test the learner (Revision's "Practise it on screen").

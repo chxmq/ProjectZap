@@ -64,6 +64,12 @@ final class VoiceCommandEngine: ObservableObject {
             OverlayWindowController.shared.showBanner("“\(text)”")
             GuidanceEngine.shared.applyVoiceCorrection(text)
             state = .idle
+        } else if ZapIntent.classify(text) == .ask {
+            // A question about the screen: answered and ringed in the notch.
+            OverlayWindowController.shared.hideDot()
+            ZapNotch.shared.open()
+            await ZapNotch.shared.submit(text)
+            state = .idle
         } else {
             // No guide: start a new task from the spoken phrase.
             await startNewTask(text)

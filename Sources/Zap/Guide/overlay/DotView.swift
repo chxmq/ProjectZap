@@ -8,7 +8,7 @@ struct DotView: View {
         ZStack {
             // Outer pulse ring.
             Circle()
-                .fill(Color.red.opacity(0.3))
+                .fill(ZapTheme.mars.opacity(0.3))
                 .frame(width: 44, height: 44)
                 .scaleEffect(isPulsing ? 1.4 : 1.0)
                 .opacity(isPulsing ? 0.0 : 0.6)
@@ -19,9 +19,9 @@ struct DotView: View {
 
             // Inner solid dot.
             Circle()
-                .fill(Color.red)
+                .fill(ZapTheme.mars)
                 .frame(width: 22, height: 22)
-                .shadow(color: .red.opacity(0.5), radius: 6)
+                .shadow(color: ZapTheme.mars.opacity(0.5), radius: 6)
         }
         .frame(width: 44, height: 44)
         .onAppear { isPulsing = true }
@@ -41,12 +41,12 @@ struct ScrollArrowView: View {
         VStack(spacing: 8) {
             ZStack {
                 Circle()
-                    .fill(Color.red.opacity(0.92))
+                    .fill(ZapTheme.mars.opacity(0.92))
                     .frame(width: 46, height: 46)
-                    .shadow(color: .red.opacity(0.5), radius: 8)
+                    .shadow(color: ZapTheme.mars.opacity(0.5), radius: 8)
                 Image(systemName: down ? "chevron.down" : "chevron.up")
                     .font(.system(size: 22, weight: .bold))
-                    .foregroundColor(.white)
+                    .foregroundColor(ZapTheme.ink)
             }
             .offset(y: bounce ? (down ? 9 : -9) : 0)
             .animation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true), value: bounce)
@@ -54,11 +54,11 @@ struct ScrollArrowView: View {
             if !caption.isEmpty {
                 Text(caption)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white)
+                    .foregroundColor(ZapTheme.ink)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 9).fill(Color.black.opacity(0.82)))
+                    .background(ZapCaptionBackground(radius: 9))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 220)
             }
@@ -80,13 +80,12 @@ struct DotWithCaption: View {
             if !caption.isEmpty {
                 Text(caption)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.white)
+                    .foregroundColor(ZapTheme.ink)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
                     .background(
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(Color.black.opacity(0.78))
+                        ZapCaptionBackground(radius: 10)
                     )
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 260)
@@ -108,23 +107,17 @@ struct BannerView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "keyboard")
-                .foregroundColor(.white)
+            ZapWordmark(size: .small, showsText: false)
             Text(text)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(.white)
+                .foregroundColor(ZapTheme.ink)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
         .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(Color.black.opacity(0.82))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.red.opacity(0.6), lineWidth: 1.5)
+            ZapCaptionBackground(radius: 14)
         )
         .frame(maxWidth: 440)
     }
@@ -142,13 +135,13 @@ struct HighlightBoxView: View {
     var body: some View {
         VStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 9)
-                .strokeBorder(Color.red, style: StrokeStyle(lineWidth: 2.5, dash: [7, 5], dashPhase: dashPhase))
+                .strokeBorder(ZapTheme.mars, lineWidth: 2.5)
                 .background(
                     RoundedRectangle(cornerRadius: 9)
-                        .fill(Color.red.opacity(pulse ? 0.10 : 0.04))
+                        .fill(ZapTheme.mars.opacity(pulse ? 0.08 : 0.03))
                 )
                 .frame(width: boxSize.width, height: boxSize.height)
-                .shadow(color: .red.opacity(0.5), radius: 6)
+                .shadow(color: ZapTheme.mars.opacity(0.45), radius: 4)
                 .onAppear {
                     withAnimation(.linear(duration: 0.6).repeatForever(autoreverses: false)) {
                         dashPhase = -12
@@ -161,11 +154,11 @@ struct HighlightBoxView: View {
             if !caption.isEmpty {
                 Text(caption)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.white)
+                    .foregroundColor(ZapTheme.ink)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.78)))
+                    .background(ZapCaptionBackground(radius: 10))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 300)
             }
@@ -183,14 +176,14 @@ struct CandidateBadgeView: View {
     var body: some View {
         ZStack {
             Circle()
-                .fill(isPrimary ? Color.red : Color.orange)
+                .fill(isPrimary ? ZapTheme.mars : ZapTheme.amber)
                 .frame(width: 34, height: 34)
                 .shadow(color: .black.opacity(0.45), radius: 5)
                 .scaleEffect(pulse ? 1.12 : 1.0)
                 .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: pulse)
             Text("\(number)")
                 .font(.system(size: 17, weight: .bold))
-                .foregroundColor(.white)
+                .foregroundColor(ZapTheme.ink)
         }
         .frame(width: 56, height: 56)
         .onAppear { pulse = true }
@@ -226,3 +219,14 @@ struct LoadingDotView: View {
 }
 
 
+
+/// Caption and banner plate in Zap's surface: plum gradient, hairline gradient stroke.
+struct ZapCaptionBackground: View {
+    var radius: CGFloat
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(LinearGradient(colors: [ZapTheme.surface1, ZapTheme.surface0], startPoint: .top, endPoint: .bottom))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(ZapTheme.surfaceStroke, lineWidth: 1))
+            .shadow(color: .black.opacity(0.35), radius: 8, x: 0, y: 4)
+    }
+}
