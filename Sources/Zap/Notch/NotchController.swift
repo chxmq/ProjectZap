@@ -3,8 +3,8 @@ import Combine
 import DynamicNotchKit
 import SwiftUI
 
-/// Zap's notch, drawn by DynamicNotchKit: hidden when idle, compact (the bolt and the step count)
-/// while a guide runs, expanded for the panel. Its panel is non-activating, so Zap never takes
+/// Zap's notch, drawn by DynamicNotchKit: hidden when idle, compact (the bolt and the step count,
+/// or what Zap is busy with) while a guide runs or Zap works, expanded for the panel. Its panel is non-activating, so Zap never takes
 /// activation from the learner's app; it takes the keyboard only when summoned or clicked.
 @MainActor
 final class NotchController {
@@ -12,10 +12,12 @@ final class NotchController {
 
     static let hoverDelay: TimeInterval = 0.3
 
-    private let notch: DynamicNotch<NotchView, GuideBolt, GuideStepCount>
+    private let notch: DynamicNotch<NotchView, GuideBolt, CompactStatus>
     private(set) var isExpanded = false
-    /// Opened by resting the pointer on the notch: closes again when the pointer leaves.
-    private var openedByHover = false
+    /// Who opened the panel when the learner didn't ask; it closes again on its own: hover when
+    /// the pointer leaves, zap when what it opened for is gone. A click or summon keeps it open.
+    private enum Opener { case hover, zap }
+    private var opener: Opener?
     private var hoverTimer: DispatchWorkItem?
     private var monitors: [Any] = []
     private var cancellables = Set<AnyCancellable>()
@@ -30,12 +32,21 @@ final class NotchController {
         } compactLeading: {
             GuideBolt()
         } compactTrailing: {
-            GuideStepCount()
+            CompactStatus()
         }
         watchPointer()
         // `isRunning` publishes before it changes, and `state` is already .complete for a finished guide.
         GuidanceEngine.shared.$isRunning.removeDuplicates().dropFirst()
             .sink { [weak self] _ in DispatchQueue.main.async { self?.settle() } }
+            .store(in: &cancellables)
+        // What used to be the overhead banner: follow it, unless the learner opened the panel themselves.
+        NotchModel.shared.$status.removeDuplicates().dropFirst()
+            .sink { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self, !self.isExpanded || self.opener == .zap else { return }
+                    self.settle()
+                }
+            }
             .store(in: &cancellables)
     }
 
@@ -43,7 +54,7 @@ final class NotchController {
 
     /// A hotkey, the menu bar or the Dock: open on the display the learner is looking at, ready to type.
     func summon() {
-        openedByHover = false
+        opener = nil
         show(.expanded, key: true)
     }
 
@@ -51,21 +62,27 @@ final class NotchController {
 
     func dismiss() {
         guard isExpanded else { return }
-        // The Done card has been seen; next time the panel opens on the field.
+        // The Done card or message has been seen; next time the panel opens on the field.
         if GuidanceEngine.shared.state == .complete { GuidanceEngine.shared.state = .idle }
+        if NotchModel.shared.status?.needsReading == true { NotchModel.shared.clearStatus() }
         settle()
     }
 
-    /// Where the notch rests when no one is using the panel: the Done card, the guide's progress, or nothing.
-    static func resting(guideRunning: Bool, guideComplete: Bool) -> DynamicNotchState {
-        if guideComplete { return .expanded }
-        return guideRunning ? .compact : .hidden
+    /// Where the notch rests when no one is using the panel: something to read (the Done card, a step
+    /// Zap can't point at, a message), progress (the guide's, or Zap busy), or nothing.
+    static func resting(guideRunning: Bool, guideComplete: Bool, status: NotchStatus?) -> DynamicNotchState {
+        if guideComplete || status?.needsReading == true { return .expanded }
+        if guideRunning { return .compact }
+        if case .progress = status { return .compact }
+        return .hidden
     }
 
     private func settle() {
         let engine = GuidanceEngine.shared
-        openedByHover = false
-        show(Self.resting(guideRunning: engine.isRunning, guideComplete: engine.state == .complete))
+        let target = Self.resting(guideRunning: engine.isRunning, guideComplete: engine.state == .complete,
+                                  status: NotchModel.shared.status)
+        show(target)
+        opener = target == .expanded ? .zap : nil
     }
 
     private func show(_ state: DynamicNotchState, key: Bool = false) {
@@ -74,6 +91,8 @@ final class NotchController {
         if !isExpanded { releaseKeyboard() }
         // Compact lives on the notched display (DNK hides compact on displays without one).
         guard let screen = state == .compact ? Self.notchedScreen : Self.pointerScreen else { return }
+        // DNK's .auto picks its notch style exactly when both auxiliary areas exist.
+        if isExpanded { NotchModel.shared.notchHeight = screen.auxiliaryTopLeftArea != nil ? screen.safeAreaInsets.top : 0 }
         Task {
             switch state {
             case .expanded: await notch.expand(on: screen)
@@ -121,7 +140,7 @@ final class NotchController {
         if let m = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] event in
             MainActor.assumeIsolated {
                 guard let self, event.window === self.panel else { return }
-                if self.isExpanded { self.openedByHover = false } else { self.summon() }
+                if self.isExpanded { self.opener = nil } else { self.summon() }
             }
             return event
         }) { monitors.append(m) }
@@ -134,12 +153,12 @@ final class NotchController {
                 MainActor.assumeIsolated {
                     guard let self, !self.isExpanded else { return }
                     self.show(.expanded)
-                    self.openedByHover = true
+                    self.opener = .hover
                 }
             }
             hoverTimer = item
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.hoverDelay, execute: item)
-        } else if !inside, isExpanded, openedByHover {
+        } else if !inside, isExpanded, opener == .hover {
             settle()
         }
     }

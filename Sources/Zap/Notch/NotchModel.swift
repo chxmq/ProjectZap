@@ -13,6 +13,8 @@ final class NotchModel: ObservableObject {
     @Published var page: Page = .home
     @Published private(set) var listening = false
     @Published private(set) var planning = false
+    /// Height of the notch the open panel hangs from; 0 where DNK floats it (no notch).
+    @Published var notchHeight: CGFloat = 0
 
     let session = AnswerSession()
 
@@ -34,6 +36,26 @@ final class NotchModel: ObservableObject {
         session.store.recordGuide(task: task, app: (info["app"] as? String) ?? "", steps: steps, from: origin,
                                   tested: (info["fade"] as? String) == GuideFade.tryFirst.rawValue,
                                   helped: (info["helped"] as? Bool) ?? true)
+    }
+
+    /// A line Zap once put in an overhead banner, now shown in the notch.
+    @Published private(set) var status: NotchStatus?
+    private var statusExpiry: Task<Void, Never>?
+
+    func showStatus(_ text: String, autoDismissAfter seconds: TimeInterval? = nil) {
+        let engine = GuidanceEngine.shared
+        statusExpiry?.cancel()
+        status = NotchStatus(text, guideRunning: engine.isRunning, currentInstruction: engine.currentInstruction)
+        guard let seconds, status != nil else { return }
+        statusExpiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { self?.status = nil }
+        }
+    }
+
+    func clearStatus() {
+        statusExpiry?.cancel()
+        if status != nil { status = nil }
     }
 
     /// Opens the panel, ready to type.

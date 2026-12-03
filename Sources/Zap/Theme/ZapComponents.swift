@@ -4,7 +4,7 @@ import SwiftUI
 
 // Custom-drawn lightning bolt + "Zap" wordmark, plays on the brand name.
 // The bolt uses a warm amber-to-Mars gradient with a soft Mars-colored glow.
-// Used by the notch pill, Settings and the guide overlay.
+// Used by the notch panel and Settings.
 
 struct ZapWordmark: View {
     enum Size {
@@ -47,7 +47,6 @@ struct ZapWordmark: View {
     }
 
     let size: Size
-    var showsText: Bool = true
 
     var body: some View {
         HStack(spacing: size.spacing) {
@@ -64,12 +63,10 @@ struct ZapWordmark: View {
                 )
                 .frame(width: size.boltWidth, height: size.boltHeight)
                 .shadow(color: ZapTheme.mars.opacity(0.5), radius: size.glowRadius, x: 0, y: 1)
-            if showsText {
-                Text("Zap")
-                    .font(.system(size: size.fontSize, weight: .bold))
-                    .tracking(-0.3)
-                    .foregroundStyle(ZapTheme.ink)
-            }
+            Text("Zap")
+                .font(.system(size: size.fontSize, weight: .bold))
+                .tracking(-0.3)
+                .foregroundStyle(ZapTheme.ink)
         }
     }
 }

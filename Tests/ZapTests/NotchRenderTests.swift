@@ -21,10 +21,12 @@ final class NotchRenderTests: XCTestCase {
         } compactLeading: {
             GuideBolt()
         } compactTrailing: {
-            GuideStepCount()
+            CompactStatus()
         }
 
         notch.page = .home
+        // The band DNK's notch style keeps clear: the notch, or the menu bar where there is none.
+        notch.notchHeight = screen.auxiliaryTopLeftArea != nil ? screen.safeAreaInsets.top : screen.frame.maxY - screen.visibleFrame.maxY
         await dnk.expand(on: screen)
         let panel = try XCTUnwrap(dnk.windowController?.window)
         // The keyboard plan rests on these: key-capable, and key without activating Zap.
@@ -35,6 +37,8 @@ final class NotchRenderTests: XCTestCase {
         notch.page = .history
         try await snap(dnk.windowController?.window, to: "\(dir)/history.png")
         notch.page = .home
+        // Mid-switch: the notch should be part way between History's height and Home's.
+        try await snap(dnk.windowController?.window, after: 0.06, to: "\(dir)/switching.png")
 
         notch.session.diagnosis = ScreenAnswer(item_ids: [3], confidence: 0.9, topic: "list index out of range",
                                                question: "What does this error mean?",
@@ -56,15 +60,22 @@ final class NotchRenderTests: XCTestCase {
         await dnk.expand(on: screen)
         try await snap(dnk.windowController?.window, to: "\(dir)/done.png")
         engine.state = .idle
+
+        // What was the overhead banner: a message on the open panel, progress in the compact notch.
+        notch.showStatus("One question first: which folder, Desktop or Documents?")
+        try await snap(dnk.windowController?.window, to: "\(dir)/message.png")
+        notch.showStatus("Planning: “make a new folder on the Desktop”…")
+        await dnk.compact(on: screen)
+        try await snap(dnk.windowController?.window, to: "\(dir)/compact-progress.png")
+        notch.clearStatus()
         await dnk.hide()
 
         // A display without a notch: DNK's floating style.
+        notch.notchHeight = 0
         let floating = DynamicNotch(hoverBehavior: [], style: .floating) { NotchView() }
         await floating.expand(on: screen)
         try await snap(floating.windowController?.window, to: "\(dir)/floating.png")
         await floating.hide()
-
-        try render(BannerView(text: "Planning: “make a new folder on the Desktop”…").padding(40), to: "\(dir)/overlay.png")
     }
 
     /// The orb mid-flight from the notch, then landed as the ring around "File".
@@ -101,8 +112,8 @@ final class NotchRenderTests: XCTestCase {
     }
 
     /// The top of DNK's panel.
-    private func snap(_ window: NSWindow?, to path: String) async throws {
-        try await Task.sleep(for: .seconds(0.8))
+    private func snap(_ window: NSWindow?, after delay: Double = 0.8, to path: String) async throws {
+        try await Task.sleep(for: .seconds(delay))
         let view = try XCTUnwrap(window?.contentView)
         let rect = NSRect(x: view.bounds.midX - 300, y: view.isFlipped ? 0 : view.bounds.maxY - 480, width: 600, height: 480)
         let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: rect))

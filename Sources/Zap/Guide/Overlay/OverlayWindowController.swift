@@ -19,11 +19,12 @@ final class OverlayWindowController: NSWindowController {
         return host
     }()
 
-    /// Clears the badges and the orb's rings.
+    /// Clears the badges, the orb's rings, and the notch's status line (what the overhead banner was).
     private func clearExtraViews() {
         extraHostingViews.forEach { $0.removeFromSuperview() }
         extraHostingViews = []
         orb.clear()
+        NotchModel.shared.clearStatus()
     }
 
     private convenience init() {
@@ -96,8 +97,8 @@ final class OverlayWindowController: NSWindowController {
         window.orderFrontRegardless()
     }
 
-    /// Shows numbered badges over several candidate matches plus an instruction
-    /// banner. Used when detection is confident about MULTIPLE spots ("Empty"
+    /// Shows numbered badges over several candidate matches, with the instruction in
+    /// the notch. Used when detection is confident about MULTIPLE spots ("Empty"
     /// in three places) — the user clicks the correct one to continue.
     func showCandidateBadges(at axPoints: [CGPoint], caption: String) {
         guard let window = window, let contentView = window.contentView, !axPoints.isEmpty else { return }
@@ -121,64 +122,16 @@ final class OverlayWindowController: NSWindowController {
         }
         DebugLogger.log("DOT", "candidate badges shown: \(axPoints.count)")
 
-        // Caption banner at the top of the screen the first candidate is on.
-        let screen = NSScreen.screens.first {
-            NSMouseInRect(ScreenCoordinates.axToCocoa(axPoints[0]), $0.frame, false)
-        } ?? NSScreen.main ?? NSScreen.screens.first
-        let frame = screen?.frame ?? .zero
-        let size = CGSize(width: 460, height: 90)
-        let host = NSHostingView(rootView: AnyView(BannerView(text: caption)))
-        host.frame = CGRect(x: frame.midX - origin.x - size.width / 2,
-                            y: frame.maxY - 120 - origin.y - size.height / 2,
-                            width: size.width, height: size.height)
-        host.wantsLayer = true
-        host.layer?.backgroundColor = .clear
-        contentView.addSubview(host)
-        extraHostingViews.append(host)
+        NotchModel.shared.showStatus(caption)
         window.orderFrontRegardless()
     }
 
-    /// Show a centered instruction banner near the top of the active screen
-    /// (used for non-click steps like "type the name" or "press Enter").
-    /// Pass `autoDismissAfter` for transient banners (errors, spoken answers)
-    /// that would otherwise linger on screen forever; step banners omit it and
-    /// stay until the next step replaces them.
+    /// What was an overhead banner now shows in the notch (see NotchStatus); the dot and
+    /// orb go, as they did for the banner. `autoDismissAfter` is for transient lines (errors,
+    /// spoken answers); step lines stay until the next step replaces them.
     func showBanner(_ text: String, autoDismissAfter seconds: TimeInterval? = nil) {
-        guard let window = window, let contentView = window.contentView else { return }
-        window.setFrame(ScreenCoordinates.globalFrame, display: true)
-        dotHostingView?.removeFromSuperview()
-        clearExtraViews()
-
-        let screen = NSScreen.screens.first {
-            NSMouseInRect(NSEvent.mouseLocation, $0.frame, false)
-        } ?? NSScreen.main ?? NSScreen.screens.first
-        let frame = screen?.frame ?? .zero
-
-        let size = CGSize(width: 460, height: 90)
-        let windowOrigin = window.frame.origin
-        // Top-center of the active screen, ~120pt down from the top.
-        let cocoaCenterX = frame.midX
-        let cocoaCenterY = frame.maxY - 120
-        let localX = cocoaCenterX - windowOrigin.x
-        let localY = cocoaCenterY - windowOrigin.y
-
-        let host = NSHostingView(rootView: AnyView(BannerView(text: text)))
-        host.frame = CGRect(x: localX - size.width / 2, y: localY - size.height / 2, width: size.width, height: size.height)
-        host.wantsLayer = true
-        host.layer?.backgroundColor = .clear
-        contentView.addSubview(host)
-        dotHostingView = host
-        window.orderFrontRegardless()
-
-        if let seconds = seconds {
-            Task { @MainActor [weak self, weak host] in
-                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                // Only dismiss if THIS banner is still the visible overlay —
-                // a newer dot/banner must not be torn down by a stale timer.
-                guard let self = self, let host = host, self.dotHostingView === host else { return }
-                self.hideDot()
-            }
-        }
+        hideDot()
+        NotchModel.shared.showStatus(text, autoDismissAfter: seconds)
     }
 
     /// Places a SwiftUI overlay view centered horizontally on an AX point, with

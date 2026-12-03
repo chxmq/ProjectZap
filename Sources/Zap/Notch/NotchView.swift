@@ -6,15 +6,36 @@ struct NotchView: View {
     @ObservedObject private var notch = NotchModel.shared
     @ObservedObject private var session = NotchModel.shared.session
     @ObservedObject private var engine = GuidanceEngine.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The shown section's height, eased so DNK's notch grows and shrinks with it.
+    @State private var bodyHeight: CGFloat?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            content
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 16)
-            if showsFooter { footer }
+            // Sections overlap while they crossfade.
+            ZStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 0) {
+                    statusLine
+                    content
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+                        .padding(.bottom, 16)
+                    if showsFooter { footer }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
+                    if bodyHeight == nil || reduceMotion {
+                        bodyHeight = height
+                    } else {
+                        withAnimation(.smooth(duration: 0.35)) { bodyHeight = height }
+                    }
+                }
+                .id(section)
+                .transition(.opacity)
+            }
+            .modifier(EasedHeight(height: bodyHeight))
+            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: section)
         }
         .frame(width: 422)
         .background(alignment: .top) { surface }
@@ -38,39 +59,61 @@ struct NotchView: View {
         HStack {
             ZapWordmark(size: .small)
             Spacer()
-            headerStatus
+            if session.busy || notch.planning {
+                ProgressView().controlSize(.small).tint(ZapTheme.amber)
+            }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 4)
+        // Under a notch it sits in the band beside it, which DNK keeps clear above the panel.
+        .frame(height: notch.notchHeight > 0 ? notch.notchHeight : 24)
+        .padding(.top, -notch.notchHeight)
     }
 
+    /// What used to be the overhead banner: a message to read, or what Zap is busy with
+    /// (unless the section already says it is planning). A guide step shows in GuideSection.
     @ViewBuilder
-    private var headerStatus: some View {
-        if session.busy || notch.planning {
-            ProgressView().controlSize(.small).tint(ZapTheme.amber)
-        } else if !engine.isRunning {
-            HotkeyChip(text: AppSettings.shared.displayName(for: .openZap), help: "Open Zap from anywhere")
+    private var statusLine: some View {
+        switch notch.status {
+        case .message(let text):
+            Notice(text: text).padding(.horizontal, 16).padding(.top, 12)
+        case .progress(_, let text) where section != .planning:
+            Working(text: text).padding(.horizontal, 16).padding(.top, 12)
+        default:
+            EmptyView()
         }
     }
 
-    private var showsFooter: Bool { !engine.isRunning && engine.state != .complete && session.diagnosis == nil && !session.busy }
+    private enum Section: Hashable { case guide, done, answer, planning, home, history, saved(UUID) }
+
+    private var section: Section {
+        if engine.isRunning { return .guide }
+        if engine.state == .complete { return .done }
+        if session.busy || session.diagnosis != nil { return .answer }
+        if notch.planning { return .planning }
+        switch notch.page {
+        case .home: return .home
+        case .history: return .history
+        case .saved(let id): return .saved(id)
+        }
+    }
+
+    private var showsFooter: Bool {
+        switch section {
+        case .guide, .done, .answer: false
+        case .planning, .home, .history, .saved: true
+        }
+    }
 
     @ViewBuilder
     private var content: some View {
-        if engine.isRunning {
-            GuideSection(engine: engine)
-        } else if engine.state == .complete {
-            DoneSection(engine: engine, onClose: { NotchController.shared.dismiss() }) { engine.state = .idle; notch.clear() }
-        } else if session.busy || session.diagnosis != nil {
-            AnswerSection(session: session, notch: notch)
-        } else if notch.planning {
-            Working(text: "Planning your steps…")
-        } else {
-            switch notch.page {
-            case .home: HomeSection(notch: notch, session: session)
-            case .history: HistorySection(notch: notch)
-            case .saved(let id): SavedSection(notch: notch, entry: notch.entry(id))
-            }
+        switch section {
+        case .guide: GuideSection(engine: engine)
+        case .done: DoneSection(engine: engine, onClose: { NotchController.shared.dismiss() }) { engine.state = .idle; notch.clear() }
+        case .answer: AnswerSection(session: session, notch: notch)
+        case .planning: Working(text: "Planning your steps…")
+        case .home: HomeSection(notch: notch, session: session)
+        case .history: HistorySection(notch: notch)
+        case .saved(let id): SavedSection(notch: notch, entry: notch.entry(id))
         }
     }
 
@@ -82,9 +125,6 @@ struct NotchView: View {
             Text("·").font(.system(size: 12)).foregroundStyle(ZapTheme.inkFaint).padding(.horizontal, 2)
             FooterLink("Settings") { SettingsWindow.show() }
             Spacer()
-            Text("Hold").font(.system(size: 11.5)).foregroundStyle(ZapTheme.inkSoft)
-            HotkeyChip(text: "right ⌘", help: "Hold the right Command key and speak").padding(.horizontal, 5)
-            Text("to speak").font(.system(size: 11.5)).foregroundStyle(ZapTheme.inkSoft)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
@@ -92,9 +132,23 @@ struct NotchView: View {
     }
 }
 
-// MARK: - Compact: the guide beside the notch
+/// A height that animates frame by frame, so layout above it (DNK's notch shape) follows smoothly
+/// instead of jumping to the end size.
+private struct EasedHeight: ViewModifier, Animatable {
+    var height: CGFloat?
+    var animatableData: CGFloat {
+        get { height ?? 0 }
+        set { height = newValue }
+    }
 
-/// Left of the notch while a guide runs.
+    func body(content: Content) -> some View {
+        content.frame(height: height, alignment: .top).clipped()
+    }
+}
+
+// MARK: - Compact: beside the notch while a guide runs or Zap is busy
+
+/// Left of the notch.
 struct GuideBolt: View {
     var body: some View {
         LightningBoltShape()
@@ -105,13 +159,19 @@ struct GuideBolt: View {
     }
 }
 
-/// Right of the notch while a guide runs: the step, or a spinner while Zap looks for it.
-struct GuideStepCount: View {
+/// Right of the notch: the guide's step (a spinner while Zap looks for it), or what Zap is busy with.
+struct CompactStatus: View {
     @ObservedObject private var engine = GuidanceEngine.shared
+    @ObservedObject private var notch = NotchModel.shared
 
     var body: some View {
         Group {
-            if engine.stepCount == 0 || engine.state == .locating {
+            if !engine.isRunning, case .progress(let label, _) = notch.status {
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.mini).tint(ZapTheme.amber)
+                    Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(ZapTheme.amber)
+                }
+            } else if engine.stepCount == 0 || engine.state == .locating {
                 ProgressView().controlSize(.mini).tint(ZapTheme.amber)
             } else {
                 Text("\(min(engine.currentStepIndex + 1, engine.stepCount))/\(engine.stepCount)")
@@ -123,7 +183,12 @@ struct GuideStepCount: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(engine.stepCount > 0 ? "Zap guide, step \(engine.currentStepIndex + 1) of \(engine.stepCount)" : "Zap guide")
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var accessibilityText: String {
+        if !engine.isRunning, case .progress(let label, _) = notch.status { return "Zap, \(label.lowercased())" }
+        return engine.stepCount > 0 ? "Zap guide, step \(engine.currentStepIndex + 1) of \(engine.stepCount)" : "Zap guide"
     }
 }
 
