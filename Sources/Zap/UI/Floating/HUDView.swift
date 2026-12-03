@@ -460,6 +460,10 @@ struct HUDView: View {
 
     private var footer: some View {
         HStack(spacing: 0) {
+            TextLink("Guide") { WayloModule.showGuide() }
+            FooterDot()
+            TextLink("Study") { coordinator.showStudy() }
+            FooterDot()
             TextLink("History") { coordinator.openSettingsWindow(initialTab: .history) }
             FooterDot()
             TextLink("Settings") { coordinator.openSettingsWindow() }

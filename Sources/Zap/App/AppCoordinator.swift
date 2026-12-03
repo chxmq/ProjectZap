@@ -27,7 +27,6 @@ final class AppCoordinator: ObservableObject {
     @Published var showSettings = false
 
     let study = StudySession()
-    lazy var guide = TaskGuide(study: study)
     private var studyPanel: FloatingPanel<StudyPanelView>?
     private var revisionWindow: NSWindow?
     private var hudPanel: FloatingPanel<HUDView>?
@@ -93,15 +92,13 @@ final class AppCoordinator: ObservableObject {
     /// The panel is non-activating, so the student's app keeps focus and can be read as it is.
     func showStudy() {
         if studyPanel == nil {
-            studyPanel = FloatingPanel(size: NSSize(width: 420, height: 560)) { [study, guide] in
+            studyPanel = FloatingPanel(size: NSSize(width: 420, height: 560)) { [study] in
                 StudyPanelView(
                     session: study,
-                    guide: guide,
                     onRevision: { [weak self] in self?.openRevision() },
                     onSettings: { [weak self] in self?.openSettingsWindow() },
                     onClose: { [weak self] in
                         self?.study.reset()
-                        self?.guide.reset()
                         self?.studyPanel?.orderOut(nil)
                     })
             }
@@ -114,12 +111,31 @@ final class AppCoordinator: ObservableObject {
         panel.makeKeyAndOrderFront(nil)
     }
 
-    /// Repeat a learned task from the revision log, on the real screen.
+    /// Repeat a learned task from the revision log on the real screen, as a test: the learner
+    /// tries each step first and Zap points only if they wait.
     func practise(_ task: Doubt) {
-        UserDefaults.standard.set(true, forKey: "zap.mode.learnTask")
         revisionWindow?.orderOut(nil)
-        showStudy()
-        guide.practice(task)
+        GuidanceEngine.shared.forcedFade = .tryFirst
+        Task { await WayloModule.guide(task: task.question) }
+    }
+
+    /// A finished guide joins the revision log; a try-first run is graded (no pointing needed = remembered).
+    private func recordGuidedTask(_ note: Notification) {
+        guard let info = note.userInfo, let task = info["task"] as? String,
+              let steps = info["steps"] as? [String], !steps.isEmpty else { return }
+        let tested = (info["fade"] as? String) == GuideFade.tryFirst.rawValue
+        let helped = (info["helped"] as? Bool) ?? true
+        let key = WayloLocalMemory.taskKey(task)
+        if var entry = study.store.doubts.first(where: { $0.steps != nil && WayloLocalMemory.taskKey($0.question) == key }) {
+            entry.steps = steps
+            if tested { entry.review(correct: !helped) }
+            study.store.upsert(entry)
+        } else {
+            var entry = Doubt(app: (info["app"] as? String) ?? "", topic: task, question: task, nudge: steps[0])
+            entry.steps = steps
+            entry.solved = true
+            study.store.upsert(entry)
+        }
     }
 
     func openRevision() {
@@ -140,6 +156,9 @@ final class AppCoordinator: ObservableObject {
 
     func setupPanels() {
         migrateToPlanetLauncherIfNeeded()
+        NotificationCenter.default.addObserver(forName: .zapGuideFinished, object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated { self?.recordGuidedTask(note) }
+        }
 
         // The HUD dock is intentionally fixed-size — it's an at-a-glance
         // launcher, not a workspace window. Live + Ask are panels users
@@ -1233,6 +1252,10 @@ final class AppCoordinator: ObservableObject {
 
     /// Starts a guide session without prompting for a goal (used by Live Chat auto-trigger).
     private func startLiveGuideQuiet(goal: String) async {
+        await WayloModule.guide(task: goal)
+    }
+
+    private func startLegacyLiveGuideQuiet(goal: String) async {
         guard checkContextPermissions() else {
             pipeline.toastMessage = "Grant permissions first — tap the lock icon."
             return
@@ -1334,7 +1357,12 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    /// Guides toward a goal with the guide engine (Guide/), which replaced the single-step Live Guide.
     func startLiveGuide(goal: String) async {
+        await WayloModule.guide(task: goal)
+    }
+
+    func startLegacyLiveGuide(goal: String) async {
         guard checkContextPermissions() else {
             return
         }

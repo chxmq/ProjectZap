@@ -83,7 +83,7 @@ cat > "${APP_DIR}/Contents/Info.plist" <<PLIST
   <key>NSScreenCaptureUsageDescription</key><string>Zap captures your screen to give AI rich visual context you can paste into any assistant.</string>
   <key>NSMicrophoneUsageDescription</key><string>Zap uses the microphone to transcribe short voice notes alongside your screen.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>Zap uses Speech Recognition to transcribe short voice notes alongside your screen.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Zap may use automation to read focused window titles for better context.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Zap uses automation to open apps and read the page you are on while it guides you through a task.</string>
   <key>NSHumanReadableCopyright</key><string>Copyright © 2026</string>
 </dict>
 </plist>
