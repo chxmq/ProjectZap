@@ -76,7 +76,7 @@ final class AnswerSession: ObservableObject {
             if found.confidence < 0.4 || rects.isEmpty {
                 status = "Nothing to point at on screen. If the hint misses, add a few words and ask again."
             } else {
-                overlay.show(rects, on: shot, tint: ZapTheme.mars)
+                overlay.show(rects)
                 ringed = true
                 let union = rects.dropFirst().reduce(rects[0]) { $0.union($1) }
                 if let crop = store.saveCrop(of: shot, around: union, id: entry.id) {
@@ -121,7 +121,7 @@ final class AnswerSession: ObservableObject {
             thread.append(Turn(student: message, tutor: answer.reply))
             replyText = ""
             solved = solved || answer.solved
-            if !answer.solved { overlay.show(found, on: shot, tint: ZapTheme.mars) }
+            if !answer.solved { overlay.show(found) }
             ringed = !answer.solved && !found.isEmpty
             if var entry = record {
                 entry.solved = solved

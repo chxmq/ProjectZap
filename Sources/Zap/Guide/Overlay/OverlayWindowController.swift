@@ -1,7 +1,7 @@
 import Cocoa
 import SwiftUI
 
-/// Manages the transparent always-on-top overlay window and the red dot.
+/// Manages the transparent always-on-top overlay window and the orb that points.
 @MainActor
 final class OverlayWindowController: NSWindowController {
     static let shared = OverlayWindowController()
@@ -11,9 +11,19 @@ final class OverlayWindowController: NSWindowController {
     /// whenever a new dot/banner replaces them.
     private var extraHostingViews: [NSView] = []
 
+    private let orb = OrbModel()
+    private lazy var orbHost: NSView = {
+        let host = NSHostingView(rootView: OrbOverlayView(model: orb))
+        host.sizingOptions = []
+        host.autoresizingMask = [.width, .height]
+        return host
+    }()
+
+    /// Clears the badges and the orb's rings.
     private func clearExtraViews() {
         extraHostingViews.forEach { $0.removeFromSuperview() }
         extraHostingViews = []
+        orb.clear()
     }
 
     private convenience init() {
@@ -27,8 +37,8 @@ final class OverlayWindowController: NSWindowController {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    /// Show the pulsing dot centered on the given point, with an optional caption
-    /// shown just below it. `axPoint` is in AX (top-left origin) global coordinates.
+    /// Fly the orb to the given point, where it becomes a ring with an optional
+    /// caption just below. `axPoint` is in AX (top-left origin) global coordinates.
     func showDot(at axPoint: CGPoint, caption: String = "") {
         let caption = OverlayPreferences.captions ? caption : ""
         let primary = ScreenCoordinates.primaryScreen?.frame ?? .zero
@@ -44,7 +54,7 @@ final class OverlayWindowController: NSWindowController {
         let inBounds = ScreenCoordinates.axGlobalBounds.insetBy(dx: -1, dy: -1).contains(axPoint)
         DebugLogger.logCoordinate("DOT", point: clamped,
             context: "primaryScreen=\(Int(primary.width))x\(Int(primary.height)) inBounds=\(inBounds)")
-        present(view: AnyView(DotWithCaption(caption: caption)), at: clamped, size: CGSize(width: 280, height: 120))
+        fly(to: CGRect(x: clamped.x - 18, y: clamped.y - 18, width: 36, height: 36), corner: 18, caption: caption)
     }
 
     /// Show a loading spinner at the given point while a fallback is running.
@@ -61,41 +71,29 @@ final class OverlayWindowController: NSWindowController {
                 at: clamped, size: CGSize(width: 240, height: 130))
     }
 
-    /// Shows a dotted region highlight around the target element's bounds with
-    /// the instruction below — a clickable AREA instead of a bare point.
+    /// Flies the orb to the target element and turns it into a box around its
+    /// bounds, with the instruction below — a clickable AREA instead of a bare point.
     /// `axRect` is the element's frame in AX (top-left origin) global coords.
     func showHighlight(axRect: CGRect, caption: String) {
         let caption = OverlayPreferences.captions ? caption : ""
+        fly(to: axRect.insetBy(dx: -6, dy: -6), corner: 9, caption: caption)
+        DebugLogger.log("DOT", "highlight box \(Int(axRect.width))x\(Int(axRect.height)) at (\(Int(axRect.midX)),\(Int(axRect.midY)))")
+    }
+
+    /// Sends the orb from the notch (or from mid-air, if it is still flying) to
+    /// `axRect`, where it springs into the ring.
+    private func fly(to axRect: CGRect, corner: CGFloat, caption: String) {
         guard let window = window, let contentView = window.contentView else { return }
         window.setFrame(ScreenCoordinates.globalFrame, display: true)
         dotHostingView?.removeFromSuperview()
         dotHostingView = nil
         clearExtraViews()
-
-        let pad: CGFloat = 6
-        let box = CGSize(width: axRect.width + pad * 2, height: axRect.height + pad * 2)
-        let hostW = max(box.width, 320)
-        let captionH: CGFloat = 70
-        let hostH = box.height + 8 + captionH
-
-        // Box center in Cocoa coords; the hosting view is top-aligned so the
-        // box sits over the element and the caption flows below it.
-        let cocoaCenter = ScreenCoordinates.axToCocoa(CGPoint(x: axRect.midX, y: axRect.midY))
-        let origin = window.frame.origin
-        let boxTopCocoa = cocoaCenter.y + box.height / 2
-        let host = NSHostingView(rootView: AnyView(
-            HighlightBoxView(boxSize: box, caption: caption)
-                .frame(width: hostW, height: hostH, alignment: .top)
-        ))
-        host.frame = CGRect(x: cocoaCenter.x - origin.x - hostW / 2,
-                            y: boxTopCocoa - hostH - origin.y,
-                            width: hostW, height: hostH)
-        host.wantsLayer = true
-        host.layer?.backgroundColor = .clear
-        contentView.addSubview(host)
-        dotHostingView = host
+        if orbHost.superview == nil {
+            orbHost.frame = contentView.bounds
+            contentView.addSubview(orbHost)
+        }
+        orb.point(at: [axRect], corner: corner, caption: caption, overlay: window.frame)
         window.orderFrontRegardless()
-        DebugLogger.log("DOT", "highlight box \(Int(axRect.width))x\(Int(axRect.height)) at (\(Int(axRect.midX)),\(Int(axRect.midY)))")
     }
 
     /// Shows numbered badges over several candidate matches plus an instruction

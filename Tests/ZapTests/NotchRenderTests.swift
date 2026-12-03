@@ -44,11 +44,40 @@ final class NotchRenderTests: XCTestCase {
         try render(view, to: "\(dir)/live.png")
         engine.isRunning = false
 
-        try render(HStack(alignment: .top, spacing: 40) {
-            HighlightBoxView(boxSize: CGSize(width: 64, height: 26), caption: "Click File")
-            DotWithCaption(caption: "Click the gear")
-            BannerView(text: "Planning: “make a new folder on the Desktop”…")
-        }.padding(40), to: "\(dir)/overlay.png")
+        try render(BannerView(text: "Planning: “make a new folder on the Desktop”…").padding(40), to: "\(dir)/overlay.png")
+    }
+
+    /// The orb mid-flight from the notch, then landed as the ring around "File".
+    func testRenderOrb() throws {
+        guard let dir = ProcessInfo.processInfo.environment["ZAP_RENDER_DIR"] else {
+            throw XCTSkip("Set ZAP_RENDER_DIR to render the orb.")
+        }
+        let file = CGRect(x: 70, y: 220, width: 52, height: 22)
+        let ring = file.insetBy(dx: -6, dy: -6)
+        let gear = CGPoint(x: 330, y: 160)
+        let flight = OrbFlight(from: CGPoint(x: 210, y: 32), to: CGPoint(x: ring.midX, y: ring.midY))
+        func stage(_ scene: OrbScene) -> some View {
+            ZStack(alignment: .topLeading) {
+                UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12).fill(.black)
+                    .frame(width: 180, height: 32).offset(x: 120)
+                Text("File").font(.system(size: 13)).foregroundColor(.white)
+                    .frame(width: file.width, height: file.height).offset(x: file.minX, y: file.minY)
+                Image(systemName: "gearshape").foregroundColor(.white).offset(x: gear.x - 8, y: gear.y - 8)
+                scene
+            }
+            .frame(width: 420, height: 320, alignment: .topLeading)
+        }
+        try render(HStack(spacing: 2) {
+            stage(OrbScene(rings: [ring], corner: 9, caption: "Click File", arrived: false, flight: flight, fraction: 0.12))
+            stage(OrbScene(rings: [ring], corner: 9, caption: "Click File", arrived: false, flight: flight, fraction: 0.3))
+        }, to: "\(dir)/orb-flight.png")
+        try render(HStack(spacing: 2) {
+            stage(OrbScene(rings: [ring], corner: 9, caption: "Click File", arrived: true, flight: flight, fraction: 1))
+            stage(OrbScene(rings: [CGRect(x: gear.x - 18, y: gear.y - 18, width: 36, height: 36)], corner: 18,
+                           caption: "Click the gear", arrived: true, flight: flight, fraction: 1))
+            stage(OrbScene(rings: [file.insetBy(dx: -8, dy: -5), CGRect(x: 250, y: 250, width: 120, height: 24)], corner: 7,
+                           caption: "", arrived: true, flight: flight, fraction: 1))
+        }, to: "\(dir)/orb-ring.png")
     }
 
     private func render<V: View>(_ view: V, to path: String) throws {

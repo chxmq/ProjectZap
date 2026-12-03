@@ -38,12 +38,13 @@ enum ScreenCoordinates {
     /// (a dot on a display to the right/above the primary stays valid).
     static var axGlobalBounds: CGRect {
         let h = primaryHeight
-        return NSScreen.screens.reduce(CGRect.null) { acc, screen in
-            let f = screen.frame
-            // Cocoa (bottom-left) → AX (top-left): axY = primaryHeight - f.maxY.
-            let axRect = CGRect(x: f.minX, y: h - f.maxY, width: f.width, height: f.height)
-            return acc.union(axRect)
-        }
+        return NSScreen.screens.reduce(CGRect.null) { $0.union(axRect($1.frame, primaryHeight: h)) }
+    }
+
+    /// Cocoa global rect (bottom-left origin) → AX/Quartz rect (top-left origin):
+    /// axY = primaryHeight - maxY.
+    static func axRect(_ rect: CGRect, primaryHeight: CGFloat) -> CGRect {
+        CGRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
     }
 
     /// Clamps an AX point to the union of all displays (AX space).
