@@ -8,6 +8,8 @@ struct StudySnapshot {
     let display: CGRect
     let items: [ScreenItem]
     let appName: String
+    /// The app under the panel, for hit-testing its controls.
+    var pid: pid_t? = nil
 }
 
 @MainActor
@@ -21,7 +23,8 @@ enum StudyCapture {
         else { throw StudyError("No screen found.") }
         let displayID = CGDirectDisplayID(truncating: number)
         // Read the front app and its controls before anything of ours changes focus.
-        let appName = NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown app"
+        let front = NSWorkspace.shared.frontmostApplication
+        let appName = front?.localizedName ?? "Unknown app"
         let controls = AccessibilityReader.collectInteractableElements(on: screen, maxCount: 60)
 
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -42,7 +45,7 @@ enum StudyCapture {
             ocr: lines.map { ($0.text, ScreenItems.globalRect(visionBox: $0.box, display: bounds)) },
             controls: controls.map { ($0.label, $0.screenFrame) },
             display: bounds)
-        return StudySnapshot(image: image, screen: screen, display: bounds, items: items, appName: appName)
+        return StudySnapshot(image: image, screen: screen, display: bounds, items: items, appName: appName, pid: front?.processIdentifier)
     }
 }
 

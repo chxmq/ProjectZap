@@ -20,7 +20,8 @@ final class HighlightOverlay {
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.ignoresMouseEvents = true
-        panel.level = .statusBar
+        // Above open menus, which is where many guided steps point.
+        panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.isReleasedWhenClosed = false
         panel.contentView = NSHostingView(rootView: HighlightView(rects: local, tint: tint))

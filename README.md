@@ -7,14 +7,21 @@ Show your AI what's on screen and what you said.
 > Status: in development. The learning flow is written; full end-to-end testing is still pending.
 
 ## Carried over vs built at Code Rush
-- **Carried over:** the commits titled "chore(base): port ... from ZAP" bring in our earlier macOS app, with its enterprise module removed and its folders regrouped.
-- **Built at Code Rush:** the learning flow (`Core/Study/`, `UI/Study/`, its wiring, tests and the demo).
+- **Carried over:** our earlier macOS app (screen and audio capture, AI providers, voice, Live Guide, history, settings), with its enterprise module removed and its folders regrouped. It arrived in commit `ac5d0f2` ("feat: introduce ZAP Study…") together with the first version of the learning flow.
+- **Built at Code Rush:** the learning flow (`Core/Study/`, `UI/Study/`, its wiring, tests and the demo), including **Learn a task** (`Core/Study/TaskGuide.swift`).
 
 ## Problem
 A learner stuck on anything on screen (an error, a sum, a diagram, a new app) has to retype or screenshot it before an AI tool can help, and often just gets the answer.
 
 ## Goal
 Press a hotkey, say the doubt on any subject, see the relevant text highlighted on screen when there is some, get hints before answers, and revisit it later.
+
+**Learn a task** (switch at the top of the panel): say or type what you want to learn to do in any Mac app, such as "make a new folder and rename it".
+1. Zap boxes the control to use next on the real screen and moves on by itself when you click it or press Return.
+2. **Now you try:** do it again with no boxes. Hint gives the next step in words; pressing it again on the same step shows the box.
+3. Finishing without the box counts as remembered. The task joins the 1 → 3 → 7 day revision, where Practise it on screen starts it again.
+
+The model picks from on-screen text and controls whose positions Zap measured itself (OCR and Accessibility). Only for an unlabelled icon does it give its own box, which Zap snaps to the real control under it.
 
 ## Setup (macOS 14+, Xcode)
 ```bash

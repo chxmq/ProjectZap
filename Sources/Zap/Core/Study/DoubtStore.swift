@@ -13,6 +13,8 @@ struct Doubt: Codable, Identifiable, Equatable {
     /// Where the problem is inside the saved crop, normalized, top-left origin.
     var box: CGRect?
     var step = 0
+    /// Set for a guided task: the actions it took, in order.
+    var steps: [String]?
     var due = Date().addingTimeInterval(86_400)
 
     static let intervals: [Double] = [1, 3, 7]

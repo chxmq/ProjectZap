@@ -2,6 +2,8 @@ import SwiftUI
 
 struct StudyPanelView: View {
     @ObservedObject var session: StudySession
+    @ObservedObject var guide: TaskGuide
+    @AppStorage("zap.mode.learnTask") private var learnTask = false
     var onRevision: () -> Void
     var onSettings: () -> Void
     var onClose: () -> Void
@@ -10,12 +12,24 @@ struct StudyPanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            askRow
-            if session.phase == .reading || session.phase == .thinking {
-                progress(session.phase == .reading ? "Reading your screen…" : "Working out a hint…")
+            // Reset only on the learner's own switch; Revision also sets the mode when it starts a practice.
+            Picker("Mode", selection: Binding(get: { learnTask }, set: { learnTask = $0; session.reset(); guide.reset(); typing = true })) {
+                Text("Ask a doubt").tag(false)
+                Text("Learn a task").tag(true)
             }
-            if let d = session.diagnosis { ladder(d) }
-            if let status = session.status {
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            if learnTask {
+                learnRow
+                taskView
+            } else {
+                askRow
+                if session.phase == .reading || session.phase == .thinking {
+                    progress(session.phase == .reading ? "Reading your screen…" : "Working out a hint…")
+                }
+                if let d = session.diagnosis { ladder(d) }
+            }
+            if !learnTask, let status = session.status {
                 Label(status, systemImage: session.solved ? "checkmark.seal.fill" : "info.circle")
                     .font(.system(size: 12.5))
                     .foregroundStyle(session.solved ? ZapTheme.aurora : ZapTheme.inkSoft)
@@ -60,6 +74,68 @@ struct StudyPanelView: View {
             .foregroundStyle(session.recording ? ZapTheme.mars : ZapTheme.ink)
         }
         .disabled(session.busy)
+    }
+
+    private var learnRow: some View {
+        HStack(spacing: 8) {
+            TextField("What do you want to learn to do? e.g. make a folder", text: $guide.goal)
+                .textFieldStyle(.plain)
+                .focused($typing)
+                .font(.system(size: 13))
+                .foregroundStyle(ZapTheme.ink)
+                .padding(10)
+                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                .onSubmit { Task { await guide.start() } }
+            icon(session.recording ? "stop.circle.fill" : "mic.fill", session.recording ? "Stop recording" : "Say the task") {
+                session.toggleRecording { [guide] audio in await guide.start(audio: audio) }
+            }
+            .foregroundStyle(session.recording ? ZapTheme.mars : ZapTheme.ink)
+        }
+        .disabled(guide.busy)
+    }
+
+    @ViewBuilder
+    private var taskView: some View {
+        if guide.busy { progress(guide.phase == .practice ? "Checking your screen…" : "Finding the next step…") }
+        switch guide.phase {
+        case .idle:
+            Text("Zap boxes each step on your screen and moves on when you click it. Then you do it again on your own.")
+                .font(.system(size: 12.5)).foregroundStyle(ZapTheme.inkSoft).fixedSize(horizontal: false, vertical: true)
+        case .guiding:
+            if let instruction = guide.instruction { card("Step \(guide.steps.count + 1)", instruction) }
+            Text("Do it on screen. Zap notices your click or Return. Esc stops.")
+                .font(.system(size: 12)).foregroundStyle(ZapTheme.inkFaint)
+            HStack {
+                Button("Next") { Task { await guide.advance() } }.disabled(guide.busy)
+                Button("Stop") { guide.reset() }
+            }
+        case .finished:
+            stepList
+            Button("Now you try") { guide.practice() }.buttonStyle(.borderedProminent).tint(ZapTheme.mars)
+        case .practice:
+            card("Your turn", guide.goal)
+            if let hint = guide.hint { card("Hint", hint) }
+            HStack {
+                Button(guide.hint == nil ? "Hint" : "Still stuck") { Task { await guide.showHint() } }
+                Button("I did it") { Task { await guide.checkDone() } }.buttonStyle(.borderedProminent).tint(ZapTheme.mars)
+                Button("Stop") { guide.reset() }
+            }
+            .disabled(guide.busy)
+        case .practiceDone:
+            Button("Learn another task") { guide.reset(); guide.goal = ""; typing = true }
+        }
+        if let status = guide.status {
+            Label(status, systemImage: guide.passed ? "checkmark.seal.fill" : "info.circle")
+                .font(.system(size: 12.5))
+                .foregroundStyle(guide.passed ? ZapTheme.aurora : ZapTheme.inkSoft)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var stepList: some View {
+        ScrollView {
+            card("Steps", guide.steps.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n"))
+        }
     }
 
     @ViewBuilder

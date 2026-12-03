@@ -27,6 +27,7 @@ final class AppCoordinator: ObservableObject {
     @Published var showSettings = false
 
     let study = StudySession()
+    lazy var guide = TaskGuide(study: study)
     private var studyPanel: FloatingPanel<StudyPanelView>?
     private var revisionWindow: NSWindow?
     private var hudPanel: FloatingPanel<HUDView>?
@@ -92,13 +93,15 @@ final class AppCoordinator: ObservableObject {
     /// The panel is non-activating, so the student's app keeps focus and can be read as it is.
     func showStudy() {
         if studyPanel == nil {
-            studyPanel = FloatingPanel(size: NSSize(width: 420, height: 560)) { [study] in
+            studyPanel = FloatingPanel(size: NSSize(width: 420, height: 560)) { [study, guide] in
                 StudyPanelView(
                     session: study,
+                    guide: guide,
                     onRevision: { [weak self] in self?.openRevision() },
                     onSettings: { [weak self] in self?.openSettingsWindow() },
                     onClose: { [weak self] in
                         self?.study.reset()
+                        self?.guide.reset()
                         self?.studyPanel?.orderOut(nil)
                     })
             }
@@ -111,13 +114,23 @@ final class AppCoordinator: ObservableObject {
         panel.makeKeyAndOrderFront(nil)
     }
 
+    /// Repeat a learned task from the revision log, on the real screen.
+    func practise(_ task: Doubt) {
+        UserDefaults.standard.set(true, forKey: "zap.mode.learnTask")
+        revisionWindow?.orderOut(nil)
+        showStudy()
+        guide.practice(task)
+    }
+
     func openRevision() {
         if revisionWindow == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 580),
                                   styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
             window.title = "Zap: Revision"
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: RevisionView(store: study.store))
+            window.contentView = NSHostingView(rootView: RevisionView(store: study.store) { [weak self] task in
+                self?.practise(task)
+            })
             window.center()
             revisionWindow = window
         }

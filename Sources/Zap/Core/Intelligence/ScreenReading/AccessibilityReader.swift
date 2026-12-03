@@ -186,15 +186,30 @@ enum AccessibilityReader {
         // Keyboard focus is Zap's while the student types in its non-activating panel, so ask the app underneath.
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return [] }
+        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        // Electron apps (VS Code, Slack, Discord) build their accessibility tree only when asked.
+        AXUIElementSetAttributeValue(appElement, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         var window: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(app.processIdentifier),
-                                            kAXFocusedWindowAttribute as CFString, &window) == .success,
+        guard AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &window) == .success,
               let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return [] }
         let root = window as! AXUIElement
         var results: [UIElementInfo] = []
         let deadline = Date().addingTimeInterval(0.3)
         collectElements(from: root, into: &results, depth: 0, deadline: deadline, maxCount: maxCount, screen: screen)
         return results
+    }
+
+    /// Frame of the control at a global top-left point in the given app. Asking the app, not the system,
+    /// means our own overlay can never be the answer.
+    static func elementFrame(at point: CGPoint, pid: pid_t) -> CGRect? {
+        guard PermissionChecker.isAccessibilityTrusted else { return nil }
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(pid), Float(point.x), Float(point.y), &hit) == .success,
+              let hit,
+              let pos = copyPoint(from: hit, attr: kAXPositionAttribute as CFString),
+              let size = copySize(from: hit, attr: kAXSizeAttribute as CFString),
+              size.width > 2, size.height > 2 else { return nil }
+        return CGRect(origin: pos, size: size)
     }
 
     private static let interactableRoles: Set<String> = [
