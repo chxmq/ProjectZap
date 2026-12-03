@@ -6,7 +6,7 @@ import AppKit
 /// — wherever the window happens to sit. Only the macOS menu bar is
 /// screen-absolute (it lives at the very top regardless of any window).
 ///
-/// This is what lets Waylo tell apart the three "Format"s in Pages: the menu
+/// This is what lets the guide tell apart the three "Format"s in Pages: the menu
 /// bar at the absolute top of the screen (File/Edit/Format…), the toolbar at
 /// the top of the window (the Format paintbrush), and the Format PANEL on the
 /// right side of the window (Style/Text/colour).

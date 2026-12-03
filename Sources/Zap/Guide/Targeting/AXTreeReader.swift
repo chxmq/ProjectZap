@@ -1,8 +1,7 @@
 import Cocoa
 import ApplicationServices
 
-/// Reads the AXUIElement tree of the frontmost macOS application.
-/// This is the macOS equivalent of Android's AccessibilityService.
+/// Reads the AXUIElement tree of the app the user is working in.
 /// `@unchecked Sendable`: the tree walk runs on a background queue, but the only
 /// mutable state (`targetElementCache`) is written/read on the main actor, and
 /// the walk itself uses only locals + thread-safe AX APIs.
@@ -53,17 +52,13 @@ final class AXTreeReader: @unchecked Sendable {
     /// several searches (anchor, label, description) that each want the SAME
     /// tree, and the screen is static during a read-only detection pass — so we
     /// read it ONCE and reuse. On a slow app (Mail) this turns three 2.5s tree
-    /// walks into one. `invalidateTargetElementCache()` clears it at the start
-    /// of each locate so it never goes stale across steps.
+    /// walks into one. `prewarmTargetElements()` refreshes it at the start of
+    /// each locate so it never goes stale across steps.
     private var targetElementCache: (pid: pid_t, elements: [AXElementInfo])?
 
     /// Dedicated thread for the (slow, cross-process) AX tree walk so it NEVER
     /// runs on the main thread — a huge/slow app (Mail) must not freeze the UI.
-    private let axReadQueue = DispatchQueue(label: "waylo.ax.treeread", qos: .userInitiated)
-
-    /// Clear the per-locate element cache. Called at the start of each resolve
-    /// so the next step re-reads a fresh tree.
-    func invalidateTargetElementCache() { targetElementCache = nil }
+    private let axReadQueue = DispatchQueue(label: "zap.ax.treeread", qos: .userInitiated)
 
     /// Read the target app's element tree OFF the main thread and cache it, so
     /// the synchronous getTargetAppElements() calls in the same resolve return
@@ -82,7 +77,7 @@ final class AXTreeReader: @unchecked Sendable {
     }
 
     /// Returns the AX element tree of the *target* app — the app the user is
-    /// actually working in, not Waylo. This is what guidance should use.
+    /// actually working in, not Zap. This is what guidance should use.
     func getTargetAppElements() -> [AXElementInfo] {
         let pid = TargetAppTracker.shared.targetPID
             ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -505,7 +500,7 @@ final class AXTreeReader: @unchecked Sendable {
     /// system-wide AX element. Walks UP from the deepest hit to the nearest
     /// ancestor with a usable label, so clicking a button's inner text still
     /// returns the button. Used to LEARN from user clicks: when the user
-    /// clicks somewhere other than where Waylo pointed and the screen then
+    /// clicks somewhere other than where Zap pointed and the screen then
     /// changes, that element was the real target.
     func elementAt(axPoint: CGPoint) -> AXElementInfo? {
         let system = AXUIElementCreateSystemWide()
@@ -543,15 +538,11 @@ final class AXTreeReader: @unchecked Sendable {
     /// already-selected toggle turns it back OFF (Pages' Format button closed
     /// the panel it was supposed to open).
     func isToggleOn(_ element: AXUIElement) -> Bool? {
-        let role = copyStringAttribute(element, kAXRoleAttribute)
-        let toggleRoles: Set<String> = ["AXRadioButton", "AXCheckBox", "AXToggle", "AXTab"]
-        // A plain AXButton can also toggle (e.g. an inspector button) — only
-        // trust it when it actually exposes a 0/1 value.
-        let isToggleRole = toggleRoles.contains(role)
-
+        // Any role counts (a plain AXButton can toggle, e.g. an inspector
+        // button) — trusted only when it actually exposes a 0/1 value.
         var valueRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &valueRef) == .success,
-              let value = valueRef else { return isToggleRole ? nil : nil }
+              let value = valueRef else { return nil }
 
         if let n = value as? Int { return n != 0 }
         if let b = value as? Bool { return b }

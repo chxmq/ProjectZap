@@ -1,7 +1,8 @@
 import AppKit
 
-/// Judge-Mode Set-of-Mark: draws numbered red badges at AX-global candidate
-/// points on a screenshot, so Gemini can CHOOSE which number is the target. The
+/// Set-of-Mark: draws numbered red badges at AX-global candidate points on a
+/// screenshot, so Gemini can CHOOSE which number is the target when several
+/// spots tie (`GuideClient.pickElement`). The
 /// badges sit on the real candidate elements, so whatever Gemini picks resolves
 /// to a real element's exact centre — the reliable way to use vision (a
 /// multiple-choice, not a raw-coordinate hunt).

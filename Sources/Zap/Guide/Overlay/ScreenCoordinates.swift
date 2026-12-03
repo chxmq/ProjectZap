@@ -1,6 +1,6 @@
 import AppKit
 
-/// Converts between the two coordinate systems Waylo deals with:
+/// Converts between the two coordinate systems the guide deals with:
 ///
 /// - **AX / Quartz**: origin at the TOP-LEFT of the primary display, y grows
 ///   downward. This is what `AXUIElement` position attributes use.

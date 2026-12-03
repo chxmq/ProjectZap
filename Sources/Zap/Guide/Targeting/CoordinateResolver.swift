@@ -6,33 +6,29 @@ import AppKit
 /// The flow BRANCHES on targetType/controlKind (cheapest, most private first):
 ///   - plain text target      → OCR first (visual ground truth), then AX
 ///   - real control (button…) → AX first (role/anchor beat header text), OCR fallback
-///   - icon target             → AX-by-description → label cache → YOLO (L2.5) → Nova (L3)
+///   - icon target             → AX-by-description → label cache → icon memory
+///                               → colour → Gemini vision (L3)
 ///   - WEB-CONTENT step (browser page, not chrome) → OCR first even for
 ///     controls, and every AX search hard-restricted to the web-content frame
 /// `localOnly` (scroll-assist polling) stops after AX + OCR — no network.
-/// Every Nova hit is harvested: label cached for next-run AX resolution and a
-/// YOLO training example logged.
+/// A Gemini hit is remembered on this Mac: its label for next-run AX
+/// resolution, and an icon's pixels and spot in IconMemory.
 @MainActor
 final class CoordinateResolver {
     static let shared = CoordinateResolver()
 
     private let visionDetector = LocalVisionDetector()
-    private let novaFallback = VisionFallback()
+    private let visionFallback = VisionFallback()
     private let colorDetector = ColorDetector()
-
-    /// Below this Gemini self-reported confidence, we describe the target instead
-    /// of pointing at what it admits is a guess. Conservative: a miss costs a
-    /// spoken description; a false accept points the user at the wrong icon.
-    static var novaMinConfidence: Double { GuideConfig.visionMinConfidence }
 
     private init() {}
 
     struct Resolution {
         let axPoint: CGPoint
-        /// A refined instruction if a cloud layer produced one (else empty).
+        /// Replacement step instruction. No layer sets it today, so it is always empty.
         let updatedInstruction: String
-        /// The AX element when L0 resolved — lets assist mode press it via
-        /// AXUIElementPerformAction instead of a synthetic click.
+        /// The AX element when an AX layer resolved — lets the engine read its
+        /// state (e.g. a toggle that is already on) before pointing.
         var axElement: AXUIElement? = nil
         /// AX-global bounding rect of the target when the layer knows it —
         /// drives the dotted region highlight instead of a bare dot.
@@ -156,8 +152,7 @@ final class CoordinateResolver {
         // Deep AX for the exact name lands on the real control every time. This is
         // why "the tree wasn't working": it worked, but OCR won before we asked it.
         if !accessibleName.isEmpty,
-           let el = await AXTreeReader.shared.deepFindByName(accessibleName, restrictRect: axRestrict),
-           passesRegion(el.center, screenRegion, screen: screen) {
+           let el = await AXTreeReader.shared.deepFindByName(accessibleName, restrictRect: axRestrict) {
             DebugLogger.log("RESOLVE", "ACCESSIBLE_NAME deep-AX hit (first) — '\(accessibleName)' \(el.center)")
             DebugLogger.logResolution("accessible-name-deepAX", found: true, point: el.center, label: accessibleName)
             if !cacheKey.isEmpty {
@@ -321,13 +316,10 @@ final class CoordinateResolver {
             }
 
         if (targetType == .icon || targetLabel.isEmpty), let element = descMatch {
-            if passesRegion(element.center, screenRegion, screen: screen) {
-                print("[Resolver] L0 AX hit (desc) '\(element.title)' \(element.center)")
-                DebugLogger.logResolution("L0-AX-desc", found: true, point: element.center, label: element.title)
-                return Resolution(axPoint: element.center, updatedInstruction: "",
-                                  axElement: element.axElement, targetFrame: element.frame)
-            }
-            DebugLogger.log("RESOLVE", "REGION_MISMATCH L0-AX-desc '\(element.title)' \(element.center) region=\(screenRegion) — trying next layer")
+            print("[Resolver] L0 AX hit (desc) '\(element.title)' \(element.center)")
+            DebugLogger.logResolution("L0-AX-desc", found: true, point: element.center, label: element.title)
+            return Resolution(axPoint: element.center, updatedInstruction: "",
+                              axElement: element.axElement, targetFrame: element.frame)
         }
         print("[Resolver] L0 AX miss")
         DebugLogger.logResolution("L0-AX", found: false, point: nil, label: axQuery)
@@ -349,14 +341,7 @@ final class CoordinateResolver {
 
         let appName = TargetAppTracker.shared.targetName
 
-        // --- PLANNER-PROVIDED ACCESSIBLE NAME: the primary icon path -----------
-        // The planner (Gemini) knows the app, so it tells us the name a screen
-        // reader announces for this control — Gmail's paperclip is "Attach files",
-        // Docs' comment button is "Add comment". A focused DEEP AX search for that
-        // exact name resolves web AND native icons pixel-exact, FREE, and private —
-        // on the FIRST run, with no learning and no vision call. This is what makes
-        // icon detection production-ready: most icons ARE labelled for screen
-        // readers, we just need the right name, and the planner supplies it.
+        // The planner's accessible name already had its deep-AX search above.
         if !accessibleName.isEmpty {
             DebugLogger.log("RESOLVE", "ACCESSIBLE_NAME '\(accessibleName)' not resolved earlier — trying cache/vision")
         }
@@ -371,8 +356,7 @@ final class CoordinateResolver {
            ["avatar", "profile", "account", "user icon", "your picture", "profile picture"].contains(where: profileHay.contains) {
             for name in ["Avatar", "Account", "Your profile", "Profile", "User menu", "Account settings"]
             where name.lowercased() != accessibleName.lowercased() {
-                if let el = await AXTreeReader.shared.deepFindByName(name, restrictRect: axRestrict),
-                   passesRegion(el.center, screenRegion, screen: screen) {
+                if let el = await AXTreeReader.shared.deepFindByName(name, restrictRect: axRestrict) {
                     DebugLogger.log("RESOLVE", "PROFILE synonym deep-AX hit — '\(name)' \(el.center)")
                     DebugLogger.logResolution("profile-synonym-deepAX", found: true, point: el.center, label: name)
                     if !cacheKey.isEmpty {
@@ -384,8 +368,8 @@ final class CoordinateResolver {
             }
         }
 
-        // --- Label cache (between L2 and L3): a prior working label. If found,
-        // try AX (L0) ONLY with it — a hit lets us skip the costly L3 vision call.
+        // --- Label cache: a prior working label. If found, try AX (L0) ONLY
+        // with it — a hit lets us skip the L3 Gemini vision call.
         if !appName.isEmpty, !cacheKey.isEmpty,
            let cachedLabel = await GuideClient.shared.lookupLabel(appName: appName, stepDescription: cacheKey),
            Self.cachedLabelIsSafe(cachedLabel, forStep: "\(targetLabel) \(elementDescription) \(stepInstruction)") {
@@ -394,8 +378,7 @@ final class CoordinateResolver {
             // cached the planner's "Trash" on a Mac whose Dock says "Bin").
             for candidate in Self.labelVariants(cachedLabel) {
                 guard let element = axSearch(candidate, region: screenRegion, screen: screen, allowSystemUI: true,
-                                             restrictRect: axRestrict),
-                      passesRegion(element.center, screenRegion, screen: screen) else { continue }
+                                             restrictRect: axRestrict) else { continue }
                 DebugLogger.log("RESOLVE", "LABEL_CACHE_HIT, skipped L3 — '\(candidate)' \(element.center)")
                 DebugLogger.logResolution("label-cache-AX", found: true, point: element.center, label: candidate)
                 return Resolution(axPoint: element.center, updatedInstruction: "",
@@ -407,8 +390,7 @@ final class CoordinateResolver {
             // working label here, so do a focused DEEP search for exactly it —
             // free, private, pixel-exact. This is the reliable web-icon path.
             for candidate in Self.labelVariants(cachedLabel) where !candidate.isEmpty {
-                if let el = await AXTreeReader.shared.deepFindByName(candidate, restrictRect: axRestrict),
-                   passesRegion(el.center, screenRegion, screen: screen) {
+                if let el = await AXTreeReader.shared.deepFindByName(candidate, restrictRect: axRestrict) {
                     DebugLogger.log("RESOLVE", "LABEL_CACHE_HIT via DEEP AX — '\(candidate)' \(el.center)")
                     DebugLogger.logResolution("label-cache-deepAX", found: true, point: el.center, label: candidate)
                     return Resolution(axPoint: el.center, updatedInstruction: "",
@@ -423,7 +405,7 @@ final class CoordinateResolver {
 
         // --- LEARNED-ICON FAST PATH: we located this icon before, so check its
         // remembered spot FIRST — crop it and, if the pixels still hash-match,
-        // click it with no YOLO and no Gemini (~2ms). A moved/changed toolbar
+        // point there with no Gemini call (~2ms). A moved/changed toolbar
         // fails the hash and falls through. This is how a taught icon becomes
         // fast, not just accurate.
         if targetType == .icon || targetLabel.isEmpty, !appName.isEmpty {
@@ -438,10 +420,10 @@ final class CoordinateResolver {
             }
         }
 
-        // For a textless icon the vision layers need a CONCISE object name, not
+        // For a textless icon the vision layer needs a CONCISE object name, not
         // the planner's verbose location sentence ("The colour wheel icon is
-        // located to the right of the 'Text Colour' row…"). Sending that whole
-        // sentence made CLIP score every box 0.00 and Nova return not-found.
+        // located to the right of the 'Text Colour' row…"), which makes the
+        // detector return not-found.
         let visionQuery = targetLabel.isEmpty
             ? Self.conciseObjectPhrase(elementDescription.isEmpty ? findDescription : elementDescription)
             : targetLabel
@@ -449,7 +431,7 @@ final class CoordinateResolver {
         // --- Colour layer: a distinctly-coloured control (red camera button,
         // green send arrow…). On-device pixel analysis, ~30ms, only when the
         // description names a colour and the target is an icon. Runs BEFORE the
-        // paid vision layers because it's fast and very specific.
+        // Gemini vision call because it's fast and very specific.
         if targetType == .icon || targetLabel.isEmpty {
             // Only the TARGET's own descriptors — NOT the full instruction. The
             // instruction is a sentence that often names a coloured LANDMARK
@@ -466,30 +448,27 @@ final class CoordinateResolver {
             let colorWindow = webContentFrame ?? effectivePreferRect ?? AXTreeReader.shared.targetFocusedWindowFrame()
             if let colorName = ColorDetector.colorMentioned(in: colorText),
                let hit = colorDetector.find(colorName: colorName, in: image, on: screen,
-                                            region: screenRegion, within: colorWindow),
-               passesRegion(hit.point, screenRegion, screen: screen) {
+                                            region: screenRegion, within: colorWindow) {
                 DebugLogger.logResolution("COLOR", found: true, point: hit.point, label: "\(colorName) blob")
                 return Resolution(axPoint: hit.point, updatedInstruction: "", targetFrame: hit.frame)
             }
         }
 
-        // --- Layer 2.5: Dual-model YOLO (OmniParser + Screen2AX) -----------
-
-        // --- Layer 3: Nova 2 Lite fallback ---------------------------------
+        // --- Layer 3: Gemini vision -----------------------------------------
         guard ScreenRecordingPermission.isGranted else {
             DebugLogger.log("RESOLVE", "L3 skipped — Screen Recording permission NOT granted")
             return nil
         }
         print("[Resolver] L3 Gemini fallback")
         DebugLogger.log("RESOLVE", "L3 Gemini fallback invoked")
-        // Fold any positional anchor into the description so Nova aims correctly
+        // Fold any positional anchor into the description so Gemini aims correctly
         // (e.g. "Send button … (located to the right of 'Add a caption')").
         // Use the CONCISE object name for a textless icon (see visionQuery).
-        var novaDescription = targetLabel.isEmpty ? visionQuery : elementDescription
+        var visionDescription = targetLabel.isEmpty ? visionQuery : elementDescription
         if !anchorText.isEmpty && !anchorPosition.isEmpty {
-            novaDescription += " (located to the \(anchorPosition) of \"\(anchorText)\")"
+            visionDescription += " (located to the \(anchorPosition) of \"\(anchorText)\")"
         }
-        // Local OCR words as grounding context (~80ms, only on this paid path).
+        // Local OCR words as grounding context (~80ms, only on this network path).
         let ocrContext = await visionDetector.visibleTextSummary(in: image)
 
         // When we CAN'T pin the exact icon, fall back to the group Gemini IS
@@ -534,13 +513,10 @@ final class CoordinateResolver {
                               approximate: true, regionHint: r.hint)
         }
 
-        if let result = await novaFallback.findElement(
+        if let result = await visionFallback.findElement(
             targetLabel: targetLabel,
-            elementDescription: novaDescription,
+            elementDescription: visionDescription,
             stepInstruction: stepInstruction,
-            task: task,
-            stepIndex: stepIndex,
-            totalSteps: totalSteps,
             image: image,
             screen: screen,
             ocrContext: ocrContext,
@@ -549,83 +525,67 @@ final class CoordinateResolver {
             // in-page target. nil for native steps (full screen).
             cropAXRect: webContentFrame
         ) {
-            // WEB TOOLBAR ICON — coarse-but-safe FIRST fallback. Once the free
-            // layers (AX, strict YOLO) miss a small in-page icon like Gmail's
-            // paperclip, do NOT try to snipe the ~30px target with a precise dot.
+            // WEB TOOLBAR ICON — coarse-but-safe FIRST fallback. Once the local
+            // layers miss a small in-page icon like Gmail's paperclip, do NOT
+            // try to snipe the ~30px target with a precise dot.
             // Highlight the whole toolbar Gemini identified and describe where
             // the icon is ("the paperclip, right of the underlined A"). The user
             // finds it; the box is never wrong; and it teaches. Only when Gemini
             // gives no container do we fall through to precise pointing below.
-            // A web ICON always gets the SAFE region-highlight + describe here —
-            // NEVER a precise dot from Gemini, in any mode. Gemini's self-reported
-            // confidence is UNTRUSTWORTHY for exact placement (it reported 1.00 on
-            // a bottom-left bbox while its own hint said "top right"), so trusting
-            // it to point precisely produced confident WRONG dots. Judge/max-
-            // accuracy mode still helps via the backend's reasoning (better hints/
-            // grounding) but must not override this safety net.
+            // Gemini's self-reported confidence is UNTRUSTWORTHY for exact
+            // placement (it reported 1.00 on a bottom-left bbox while its own
+            // hint said "top right"), so a web icon never gets a precise dot.
             if webContentFrame != nil, (targetType == .icon || targetLabel.isEmpty),
                let approx = approximateFrom(result) {
                 DebugLogger.log("RESOLVE", "web icon → region-highlight + describe (safe fallback, not a precise dot)")
                 return approx
             }
             // WEB-CONTENT guard: a browser page target must resolve INSIDE the
-            // page. If Nova aimed at browser chrome (the reload glyph, an
+            // page. If Gemini aimed at browser chrome (the reload glyph, an
             // extension button, the bookmark star that collides with an in-page
             // star), that's wrong — describe instead of pointing there.
             if let wf = webContentFrame, let point = result.axPoint,
                !wf.insetBy(dx: -8, dy: -8).contains(point) {
                 DebugLogger.log("RESOLVE", "L3 Gemini point (\(Int(point.x)),\(Int(point.y))) is OUTSIDE the web area — browser chrome, not the target → region/describe")
-                DebugLogger.logResolution("L3-Nova", found: false, point: point, label: "off-page \(targetLabel)")
+                DebugLogger.logResolution("L3-Gemini", found: false, point: point, label: "off-page \(targetLabel)")
                 return approximateFrom(result)
             }
-            // Nova low-confidence guard: if Nova admits it's guessing at the
+            // Low-confidence guard: if Gemini admits it's guessing at the
             // element (common for tiny unlabelled icons in AX-hostile apps like
             // WhatsApp/Electron), do NOT plant a dot on a likely-wrong icon —
             // return nil so the engine describes the target and lets the user
             // click. "Don't point when unsure" > a confident wrong dot.
-            if let point = result.axPoint, let conf = result.confidence, conf < Self.novaMinConfidence {
-                DebugLogger.log("RESOLVE", "L3 Gemini REJECTED: confidence \(String(format: "%.2f", conf)) < \(Self.novaMinConfidence) — region/describe instead of pointing at a guess")
-                DebugLogger.logResolution("L3-Nova", found: false, point: point, label: "low-conf \(targetLabel)")
+            let minConfidence = GuideConfig.visionMinConfidence
+            if let point = result.axPoint, let conf = result.confidence, conf < minConfidence {
+                DebugLogger.log("RESOLVE", "L3 Gemini REJECTED: confidence \(String(format: "%.2f", conf)) < \(minConfidence) — region/describe instead of pointing at a guess")
+                DebugLogger.logResolution("L3-Gemini", found: false, point: point, label: "low-conf \(targetLabel)")
                 // Prefer the region highlight + hint over a bare spoken describe.
                 return approximateFrom(result)
             }
             if let point = result.axPoint {
                 print("[Resolver] L3 hit \(point)")
-                DebugLogger.logResolution("L3-Nova", found: true, point: point, label: targetLabel)
+                DebugLogger.logResolution("L3-Gemini", found: true, point: point, label: targetLabel)
                 // Cache the working label so the next run of this step resolves
-                // via AX (L0) and skips L1/L2/L3 entirely. Fire-and-forget.
-                if !appName.isEmpty, !cacheKey.isEmpty, !result.novaLabel.isEmpty {
-                    GuideClient.shared.storeLabel(appName: appName, stepDescription: cacheKey, axLabel: result.novaLabel)
-                    DebugLogger.log("RESOLVE", "LABEL_CACHE_STORED: \(result.novaLabel)")
+                // via AX (L0) and skips OCR and vision entirely.
+                if !appName.isEmpty, !cacheKey.isEmpty, !result.visionLabel.isEmpty {
+                    GuideClient.shared.storeLabel(appName: appName, stepDescription: cacheKey, axLabel: result.visionLabel)
+                    DebugLogger.log("RESOLVE", "LABEL_CACHE_STORED: \(result.visionLabel)")
                 }
-                // Tier 5: remember this icon's PIXELS (perceptual hash) so the
-                // next run recognises it for free — only for textless icons,
-                // where it pays off. Near-exact, so it can't drift to a
-                // different control.
+                // Remember a textless icon's PIXELS (perceptual hash) and its
+                // spot in the window, so the next run can point there without
+                // a Gemini call. Near-exact, so it can't drift to a different
+                // control.
                 if (targetType == .icon || targetLabel.isEmpty), let bb = result.rawBBox, bb.count == 4,
                    let crop = image.cropNormalized(x: bb[0] / 1000, y: bb[1] / 1000,
                                                    w: (bb[2] - bb[0]) / 1000, h: (bb[3] - bb[1]) / 1000) {
                     let concept = targetLabel.isEmpty ? elementDescription : targetLabel
                     IconMemory.shared.remember(crop: crop, app: TargetAppTracker.shared.targetName, concept: concept)
-                    // Also remember the SPOT so next run skips YOLO entirely.
                     if let win = AXTreeReader.shared.targetFocusedWindowFrame() {
                         IconMemory.shared.rememberLocation(app: TargetAppTracker.shared.targetName, concept: concept,
                                                            axPoint: point, window: win, image: image, screen: screen)
                     }
                 }
-                return Resolution(axPoint: point, updatedInstruction: result.updatedInstruction, targetFrame: result.axFrame)
-            }
-            let refined = result.updatedFindDescription
-            if !refined.isEmpty {
-                if let element = axSearch(refined, region: screenRegion, screen: screen, restrictRect: axRestrict) {
-                    DebugLogger.logResolution("L3-Nova-refine-AX", found: true, point: element.center, label: refined)
-                    return Resolution(axPoint: element.center, updatedInstruction: result.updatedInstruction,
-                                      axElement: element.axElement, targetFrame: element.frame)
-                }
-                if let point = await visionDetector.findLabel(refined, in: image, on: screen, region: screenRegion) {
-                    DebugLogger.logResolution("L3-Nova-refine-OCR", found: true, point: point, label: refined)
-                    return Resolution(axPoint: point, updatedInstruction: result.updatedInstruction)
-                }
+                return Resolution(axPoint: point, updatedInstruction: "", targetFrame: result.axFrame)
             }
             // Couldn't pin the icon at all — but if Gemini gave the containing
             // group + a locator, highlight that area and talk the user onto it
@@ -638,59 +598,9 @@ final class CoordinateResolver {
         return nil
     }
 
-    /// Dev tool: runs EVERY detection layer independently against `label` and
-    /// returns one human-readable result line per layer (hit point or miss).
-    /// Backs the panel's "layer self-test" so each layer can be verified in
-    /// isolation on the real screen.
-    func diagnose(capture: ScreenCapturer.Capture, label: String) async -> [String] {
-        var lines: [String] = []
-        let screen = capture.screen
-        let appName = TargetAppTracker.shared.targetName
-        lines.append("target app: \(appName.isEmpty ? "?" : appName)")
-
-        if let el = axSearch(label, region: .fullScreen, screen: screen, allowSystemUI: true) {
-            let title = el.title.isEmpty ? el.description : el.title
-            lines.append("L0 AX: HIT '\(title)' [\(el.role)] (\(Int(el.center.x)),\(Int(el.center.y)))")
-        } else {
-            lines.append("L0 AX: miss")
-        }
-
-        if let m = await visionDetector.findLabelScored(label, in: capture.image, on: screen, region: .fullScreen) {
-            let verdict = m.score >= 0.8 ? "HIT" : "below 0.8 → reject"
-            lines.append(String(format: "L1 OCR: score %.2f (%d,%d) — %@", m.score, Int(m.point.x), Int(m.point.y), verdict))
-        } else {
-            lines.append("L1 OCR: no text matched at all")
-        }
-
-        if let cached = await GuideClient.shared.lookupLabel(appName: appName, stepDescription: label) {
-            lines.append("Label cache: HIT '\(cached)'")
-        } else {
-            lines.append("Label cache: miss")
-        }
-
-        if let r = await novaFallback.findElement(targetLabel: label, elementDescription: label,
-                                                  stepInstruction: "find \(label)", task: "layer self-test",
-                                                  stepIndex: 0, totalSteps: 1,
-                                                  image: capture.image, screen: screen),
-           let p = r.axPoint {
-            lines.append("L3 Gemini: HIT '\(r.novaLabel)' (\(Int(p.x)),\(Int(p.y)))")
-        } else {
-            lines.append("L3 Gemini: miss")
-        }
-
-        for line in lines { DebugLogger.log("SELFTEST", line) }
-        return lines
-    }
-
-    /// Region is used SOFTLY elsewhere (to filter AX candidates and crop OCR).
-    /// We no longer hard-reject a resolved point by absolute coordinates: that
-    /// threw away correct hits (e.g. an Apple-menu dropdown item sits below the
-    /// menu-bar strip, and movable windows make sidebar/ribbon coords unreliable).
-    private func passesRegion(_ p: CGPoint, _ region: ScreenRegion, screen: NSScreen) -> Bool {
-        return true
-    }
-
-    /// Accessibility-tree search filtered to the given region.
+    /// Accessibility-tree search filtered to the given region. Region only
+    /// narrows the search; a resolved point is never rejected by its absolute
+    /// position (an Apple-menu item sits below the menu-bar strip, and windows move).
     /// `allowSystemUI`: only the precise targetLabel should be allowed to match
     /// Dock / menu-bar-extra items. Verbose descriptions ("… in System Settings")
     /// must NOT, or they hijack the dot onto the Dock icon.
@@ -782,8 +692,6 @@ final class CoordinateResolver {
         return (hit, [])
     }
 
-    /// True when every word of `query` appears in the element's title — a strong,
-    /// specific match (guards the Dock fallback against generic keyword hits).
     /// macOS renames core UI elements by region. On an en_IN / en_GB / en_AU
     /// Mac the Dock's Trash is titled **"Bin"** ("Empty Trash" → "Empty Bin"),
     /// while the filesystem still calls it Trash — so `FileManager.displayName`
@@ -863,8 +771,6 @@ final class CoordinateResolver {
         return chromeMarkers.contains { intent.contains($0) }
     }
 
-    /// The label plus its dialect variants, original first (so an exact match
-    /// on what the planner said always wins when both exist on screen).
     /// A cached step-label is a DESTRUCTIVE-mismatch guard: it rejects a learned
     /// "Close"/"Cancel"/"Dismiss"/"Back"/"Delete" label for a step whose intent is
     /// clearly NOT that. A mis-harvested click (the user hit the dialog's X during a
@@ -882,6 +788,8 @@ final class CoordinateResolver {
         return false
     }
 
+    /// The label plus its dialect variants, original first (so an exact match
+    /// on what the planner said always wins when both exist on screen).
     static func labelVariants(_ label: String) -> [String] {
         guard !label.isEmpty else { return [] }
         var out = [label]
@@ -938,6 +846,8 @@ final class CoordinateResolver {
         return !q.isDisjoint(with: el)
     }
 
+    /// True when every word of `query` appears in the element's title — a strong,
+    /// specific match (guards the Dock fallback against generic keyword hits).
     private func isStrongTitleMatch(query: String, element: AXElementInfo) -> Bool {
         let titleWords = Set(element.title.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
         let queryWords = query.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
@@ -945,10 +855,6 @@ final class CoordinateResolver {
         return queryWords.allSatisfy { titleWords.contains($0) }
     }
 
-    /// Builds an ordered, de-duplicated list of text labels to try via OCR.
-    /// Prefers the explicit targetLabel, then quoted phrases, then capitalized
-    /// words from the instruction/description. Generic UI words are dropped so
-    /// OCR doesn't chase the word "Dock"/"icon" in surrounding (e.g. IDE) text.
     /// OCR-based location: evaluates all candidate labels and returns the best
     /// confident match's AX point (≥0.8), preferring the most complete label.
     private func locateByOCR(targetLabel: String, elementDescription: String, instruction: String,
@@ -1015,6 +921,10 @@ final class CoordinateResolver {
         return nil
     }
 
+    /// Builds an ordered, de-duplicated list of text labels to try via OCR.
+    /// Prefers the explicit targetLabel, then quoted phrases, then capitalized
+    /// words from the instruction/description. Generic UI words are dropped so
+    /// OCR doesn't chase the word "Dock"/"icon" in surrounding (e.g. IDE) text.
     private func ocrCandidates(targetLabel: String, elementDescription: String, instruction: String) -> [String] {
         // Words that carry no visual-label signal — they describe UI generically
         // and frequently appear in on-screen instruction text, causing false hits.

@@ -1,9 +1,8 @@
 import Foundation
 import AppKit
 
-/// Scoring-based element search. Ported from Android's ElementFinder.kt and
-/// hardened for desktop AX trees (stop-word filtering, off-screen rejection,
-/// size-aware tie-breaking).
+/// Scoring-based search over AX elements (stop-word filtering, off-screen
+/// rejection, size-aware tie-breaking).
 final class ElementFinder {
     static let shared = ElementFinder()
 
@@ -27,13 +26,7 @@ final class ElementFinder {
 
     private init() {}
 
-    /// Main entry point: takes a findDescription string, returns best matching element.
-    func findElement(description: String) -> AXElementInfo? {
-        let elements = AXTreeReader.shared.getTargetAppElements()
-        return findElement(description: description, in: elements)
-    }
-
-    /// Testable variant that scores against a provided element list.
+    /// Best match for a findDescription string among `elements`.
     /// `preferredRole`: a controlKind ("button","menuItem",…) the target should
     /// be — real controls beat plain header/label text. `anchor`: a nearby text
     /// location + relative position ("below"/"right"/…) to disambiguate.

@@ -123,13 +123,12 @@ struct BannerView: View {
     }
 }
 
-/// A dotted "click anywhere in here" region drawn around the target element's
-/// actual bounds, with the instruction below. Marching-ants dashes make it
-/// read as a live region, not a static decoration.
+/// A "click anywhere in here" box drawn around the target element's actual
+/// bounds, with the instruction below. A softly pulsing fill makes it read as
+/// a live region, not a static decoration.
 struct HighlightBoxView: View {
     let boxSize: CGSize
     let caption: String
-    @State private var dashPhase: CGFloat = 0
     @State private var pulse = false
 
     var body: some View {
@@ -143,9 +142,6 @@ struct HighlightBoxView: View {
                 .frame(width: boxSize.width, height: boxSize.height)
                 .shadow(color: ZapTheme.mars.opacity(0.45), radius: 4)
                 .onAppear {
-                    withAnimation(.linear(duration: 0.6).repeatForever(autoreverses: false)) {
-                        dashPhase = -12
-                    }
                     withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
                         pulse = true
                     }

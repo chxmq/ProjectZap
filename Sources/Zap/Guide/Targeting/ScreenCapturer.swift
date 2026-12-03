@@ -15,7 +15,7 @@ final class ScreenCapturer {
     }
 
     /// Captures the display the user is currently working on (the one under the
-    /// cursor), excluding Waylo's own windows so the overlay/dot never appears
+    /// cursor), excluding Zap's own windows so the overlay/dot never appears
     /// in the screenshot.
     func captureActiveScreen() async -> Capture? {
         do {

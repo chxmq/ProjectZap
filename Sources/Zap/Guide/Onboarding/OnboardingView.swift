@@ -1,13 +1,12 @@
 import SwiftUI
+import Combine
 import Speech
 import AVFoundation
 
-/// First-run setup: all three permissions with LIVE status, so the user never
-/// discovers a missing grant mid-task. Accessibility is mandatory (guides
-/// can't run without it); Screen Recording and Microphone are strongly
-/// recommended and shown honestly as such.
+/// Permission setup, opened from the notch's Allow button: each permission Zap
+/// uses, with LIVE status. Only Accessibility gates the Continue button.
 struct OnboardingView: View {
-    /// Called when the user finishes (Accessibility granted).
+    /// Called when the user continues (Accessibility granted).
     var onGranted: (() -> Void)?
 
     @State private var axGranted = AXIsProcessTrusted()
@@ -27,7 +26,7 @@ struct OnboardingView: View {
                 .font(.largeTitle)
                 .fontWeight(.bold)
 
-            Text("Zap guides you through any app with a talking pointer. It needs a few permissions to see and speak.")
+            Text("Zap answers questions about your screen and points at each step of a task. It needs these permissions to see your screen and hear you.")
                 .multilineTextAlignment(.center)
                 .foregroundColor(.secondary)
 
@@ -35,7 +34,7 @@ struct OnboardingView: View {
                 PermissionRow(
                     granted: axGranted,
                     title: "Accessibility",
-                    detail: "Required — reads the app's buttons and menus to point at them",
+                    detail: "Required. Reads an app's buttons and menus so Zap can point at them",
                     buttonTitle: "Open Settings"
                 ) {
                     openPane("Privacy_Accessibility")
@@ -43,7 +42,7 @@ struct OnboardingView: View {
                 PermissionRow(
                     granted: screenGranted,
                     title: "Screen Recording",
-                    detail: "Finds elements visually when the app doesn't describe them",
+                    detail: "Lets Zap see your screen to answer questions and find controls",
                     buttonTitle: "Grant"
                 ) {
                     if !ScreenRecordingPermission.request() {
@@ -52,8 +51,8 @@ struct OnboardingView: View {
                 }
                 PermissionRow(
                     granted: micGranted,
-                    title: "Microphone & Speech",
-                    detail: "Lets you speak tasks and questions instead of typing",
+                    title: "Microphone & Speech Recognition",
+                    detail: "Lets you speak to Zap instead of typing",
                     buttonTitle: "Grant"
                 ) {
                     MicHandler.shared.requestPermission()
@@ -68,7 +67,7 @@ struct OnboardingView: View {
             .background(Color.gray.opacity(0.1))
             .cornerRadius(12)
 
-            Button(axGranted ? "Start using Zap →" : "Grant Accessibility to continue") {
+            Button(axGranted ? "Continue" : "Grant Accessibility to continue") {
                 if axGranted { onGranted?() }
             }
             .buttonStyle(.borderedProminent)
@@ -76,12 +75,12 @@ struct OnboardingView: View {
             .disabled(!axGranted)
 
             if !axGranted {
-                Text("After toggling Zap ON in System Settings → Privacy & Security → Accessibility, this screen updates by itself.")
+                Text("Turn Zap on in System Settings → Privacy & Security → Accessibility. This window updates by itself.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
             } else if !screenGranted || !micGranted {
-                Text("You can start now — the remaining permissions just unlock vision fallback and voice.")
+                Text("You can continue now. Without Screen Recording Zap can't see your screen; without the microphone you can still type.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)

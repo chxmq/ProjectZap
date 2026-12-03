@@ -2,11 +2,11 @@ import AppKit
 import ApplicationServices
 
 /// Tracks the application the user is actually working in — i.e. the most
-/// recently activated app that is NOT Waylo itself.
+/// recently activated app that is NOT Zap itself.
 ///
-/// This matters because opening Waylo's panel makes Waylo the frontmost app, so
-/// `NSWorkspace.frontmostApplication` would point at Waylo and the AX reader
-/// would read Waylo's own (tiny) UI instead of Word / Finder / Safari.
+/// This matters because opening Zap's panel can make Zap the frontmost app, so
+/// `NSWorkspace.frontmostApplication` would point at Zap and the AX reader
+/// would read Zap's own (tiny) UI instead of Word / Finder / Safari.
 final class TargetAppTracker {
     static let shared = TargetAppTracker()
 
@@ -66,10 +66,7 @@ final class TargetAppTracker {
             else { return }
 
             let bid = (app.bundleIdentifier ?? "").lowercased()
-            let isSelf = app.processIdentifier == self.selfPID
-                || bid.contains("waylo") || bid.contains("sahayak")
-
-            if isSelf {
+            if app.processIdentifier == self.selfPID {
                 DebugLogger.logDuringTask("TRACKER", "WARNING ignoring activation of self/app '\(app.localizedName ?? "?")' (\(bid)) — keeping target='\(self.targetName)'")
                 return
             }
@@ -138,7 +135,7 @@ final class TargetAppTracker {
         }
         // Electron/Chromium apps often reject the attribute until their window
         // exists, so a set at activation time silently fails and their whole AX
-        // tree stays invisible (Spotify's every step fell through to Nova).
+        // tree stays invisible (Spotify's every step fell through to vision).
         // Retry once shortly after; log the failure either way so it can't hide.
         DebugLogger.logDuringTask("TRACKER", "AXManualAccessibility set failed for pid \(pid) (AXError \(result.rawValue)) — retrying in 1.5s")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in

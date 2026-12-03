@@ -1,9 +1,8 @@
 import Cocoa
 import SwiftUI
 
-/// A small interactive "I'll do it for you" button, shown while Waylo points at
-/// something the user may struggle to find (a Dock icon has no text, so it's
-/// the hardest thing on screen to describe). The main overlay window is
+/// A small clickable button near the bottom of the screen (the guide's
+/// "End session" at the follow-up prompt). The main overlay window is
 /// click-through by design, so this needs its own interactive panel.
 @MainActor
 final class HelperButtonController {

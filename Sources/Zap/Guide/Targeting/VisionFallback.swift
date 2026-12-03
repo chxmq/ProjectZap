@@ -1,29 +1,23 @@
 import Foundation
 import AppKit
 
-/// Layer 3: cloud vision grounding through the backend's `/nova-vision` route.
-/// NOTE: with the backend on AI_PROVIDER=gemini this is **Gemini** object
-/// detection — the class name, endpoint, and `/nova-vision` path are historical
-/// (like the Android `GeminiClient` naming), kept to avoid a coordinated
-/// client+server+route rename. Logs are tagged [GEMINI] so debug reports tell
-/// the truth. Returns a bounding box on a 0–1000 normalized scale, mapped to an
-/// AX global point; the normalized scale is resolution-independent, so JPEG
-/// compression doesn't affect coordinate accuracy.
+/// Layer 3: Gemini object detection via `GuideClient.visionBox`. Returns a
+/// bounding box on a 0–1000 normalized scale, mapped to an AX global point;
+/// the normalized scale is resolution-independent, so JPEG compression doesn't
+/// affect coordinate accuracy.
 final class VisionFallback {
 
     struct Result {
         let axPoint: CGPoint?
         /// AX-global bounding rect of the detection (for region highlights).
         var axFrame: CGRect? = nil
-        let updatedInstruction: String
-        let updatedFindDescription: String
-        /// The label Nova reports for the located element — cached so the next
+        /// The label Gemini reports for the located element — cached so the next
         /// run of this step can try AX (L0) directly and skip the vision call.
-        let novaLabel: String
-        /// Raw bounding box [xMin,yMin,xMax,yMax] on the 0–1000 scale, surfaced
-        /// for YOLO training-data collection.
+        let visionLabel: String
+        /// Raw bounding box [xMin,yMin,xMax,yMax] on the 0–1000 scale of the
+        /// full screenshot, used to crop the icon's pixels for IconMemory.
         let rawBBox: [Double]?
-        /// Nova's self-reported confidence (0–1) that the box is the EXACT
+        /// Gemini's self-reported confidence (0–1) that the box is the EXACT
         /// element — low means "I'm guessing", so the caller should describe
         /// rather than plant a dot on a wrong icon.
         var confidence: Double? = nil
@@ -42,9 +36,6 @@ final class VisionFallback {
         targetLabel: String,
         elementDescription: String,
         stepInstruction: String,
-        task: String,
-        stepIndex: Int,
-        totalSteps: Int,
         image: CGImage,
         screen: NSScreen,
         ocrContext: String = "",
@@ -80,7 +71,7 @@ final class VisionFallback {
                     (c.x + b[2] / 1000 * c.w) * 1000, (c.y + b[3] / 1000 * c.h) * 1000]
         }
 
-        // Nova 2 Lite normalises coordinates, so compression ratio is irrelevant.
+        // Gemini returns normalised coordinates, so compression ratio is irrelevant.
         // Downscale only to keep the upload payload small/fast.
         guard let (base64, sentSize) = ScreenCapturer.compressedJPEGBase64(sendImage, maxWidth: 1280) else {
             return nil
@@ -109,20 +100,20 @@ final class VisionFallback {
             }
             guard response.found, let bbox = response.bbox, bbox.count == 4 else {
                 DebugLogger.log("GEMINI", "not found (found=\(response.found))")
-                return Result(axPoint: nil, axFrame: nil, updatedInstruction: "", updatedFindDescription: "",
-                              novaLabel: "", rawBBox: nil, containerFrame: containerFrame, hint: hint)
+                return Result(axPoint: nil, axFrame: nil, visionLabel: "", rawBBox: nil,
+                              containerFrame: containerFrame, hint: hint)
             }
             DebugLogger.log("GEMINI", "raw bbox=[\(bbox.map { Int($0) }.map(String.init).joined(separator: ","))] (0-1000)\(cropRect != nil ? " within web crop" : "")")
             let axPoint = bboxToAX(bbox, screen: screen, crop: cropRect)
             let axFrame = axPoint != nil ? bboxToAXRect(bbox, screen: screen, crop: cropRect) : nil
             let fullBBox = toFullBBox(bbox)   // full-image coords for the rawBBox contract
             DebugLogger.log("GEMINI", "computed axPoint=\(axPoint.map { String(format: "(%.1f,%.1f)", $0.x, $0.y) } ?? "nil")")
-            // Prefer the label Nova returns; fall back to the label we sent.
+            // Prefer the label Gemini returns; fall back to the label we sent.
             let resolvedLabel = (response.label?.isEmpty == false) ? response.label! : label
             if let c = response.confidence {
                 DebugLogger.log("GEMINI", "confidence=\(String(format: "%.2f", c))")
             }
-            return Result(axPoint: axPoint, axFrame: axFrame, updatedInstruction: "", updatedFindDescription: "", novaLabel: resolvedLabel, rawBBox: fullBBox, confidence: response.confidence, containerFrame: containerFrame, hint: hint)
+            return Result(axPoint: axPoint, axFrame: axFrame, visionLabel: resolvedLabel, rawBBox: fullBBox, confidence: response.confidence, containerFrame: containerFrame, hint: hint)
         } catch {
             print("[VisionFallback] request failed: \(error)")
             DebugLogger.log("GEMINI", "request failed: \(error.localizedDescription)")
@@ -130,7 +121,7 @@ final class VisionFallback {
         }
     }
 
-    /// Nova bbox [xMin,yMin,xMax,yMax] on 0–1000 (top-left origin) → AX global
+    /// Gemini bbox [xMin,yMin,xMax,yMax] on 0–1000 (top-left origin) → AX global
     /// point. When `crop` is set the bbox is relative to that AX rect (the image
     /// sent to Gemini was cropped to it), so it maps directly into the crop —
     /// which is already AX-global top-left, no Cocoa flip needed.

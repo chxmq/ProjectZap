@@ -6,23 +6,12 @@ import AppKit
 /// Fast (~80ms), free, private — handles the majority of text-labelled UI.
 final class LocalVisionDetector {
 
-    /// Minimum fuzzy-match score (0...1) to accept a hit. Raised so OCR no longer
-    /// accepts weak partial matches — we'd rather escalate to vision than guess.
-    private let threshold = 0.8
-
     /// A scored OCR match: the location plus how confident we are (0...1).
     struct OCRMatch {
         let point: CGPoint
         let score: Double
         /// AX-global bounding rect of the matched text (for region highlights).
         var frame: CGRect = .zero
-    }
-
-    /// Thin wrapper: returns a point only if the best match clears `threshold`.
-    func findLabel(_ targetLabel: String, in image: CGImage, on screen: NSScreen, region: ScreenRegion = .fullScreen) async -> CGPoint? {
-        guard let match = await findLabelScored(targetLabel, in: image, on: screen, region: region),
-              match.score >= threshold else { return nil }
-        return match.point
     }
 
     /// Finds `targetLabel` in the captured image of `screen`, optionally cropping
@@ -171,7 +160,7 @@ final class LocalVisionDetector {
     }
 
     /// A compact comma-separated list of the text currently visible on screen
-    /// (deduped, capped). Sent with the Nova request as free grounding — a
+    /// (deduped, capped). Sent with the Gemini vision request as grounding — a
     /// vision model anchored to real on-screen words searches far better on
     /// busy screens. ~80ms, fully local.
     func visibleTextSummary(in image: CGImage, maxItems: Int = 40) async -> String {

@@ -1,12 +1,11 @@
 import AppKit
 
-/// On-device memory of icons Waylo has already located — the free, instant,
-/// pixel-exact layer (Tier 5). When a paid vision call (Nova / Set-of-Mark)
-/// successfully finds a textless icon, we store a tiny PERCEPTUAL HASH of that
-/// icon keyed by app + concept. Next time the same icon appears we recognise it
-/// by hash in O(1) — no model, ~1ms, and it can't drift onto the wrong control
-/// because a hash match is near-exact. It starts empty and fills as the app is
-/// used: the same self-improving loop as the label/plan caches, for pixels.
+/// On-device memory of icons the guide has already located. When Gemini (or
+/// the user's own click) finds a textless icon, we store a tiny PERCEPTUAL
+/// HASH of it keyed by app + concept, plus its spot in the window. Next run
+/// `recallLocation` checks that spot and, if the pixels still match, points
+/// there with no model call (~2ms). A hash match is near-exact, so it can't
+/// drift onto the wrong control. It starts empty and fills as the app is used.
 ///
 /// Average-hash (aHash): downscale a crop to 8×8 grayscale, threshold each
 /// pixel against the mean → a 64-bit fingerprint. Two icons match when their
@@ -17,13 +16,13 @@ final class IconMemory {
 
     /// key "app|concept" → set of known 64-bit hashes.
     private var store: [String: Set<UInt64>] = [:]
-    private let queue = DispatchQueue(label: "waylo.iconmemory")
+    private let queue = DispatchQueue(label: "zap.iconmemory")
     private let fileURL: URL
 
     /// LOCATION fast-path: one remembered spot per app|concept — the icon's
     /// relative position in the window plus a hash of a fixed box there. Next
     /// run we crop that exact spot and, IF the hash still matches (the icon is
-    /// still there), click it WITHOUT the slow YOLO call. A moved/changed
+    /// still there), point at it WITHOUT a vision call. A moved/changed
     /// toolbar simply fails the hash check and falls through to vision.
     private struct LocEntry: Codable { var relX: Double; var relY: Double; var hash: String }
     private var locations: [String: LocEntry] = [:]
@@ -46,10 +45,10 @@ final class IconMemory {
         loadLocations()
     }
 
-    // MARK: - Location fast-path (skip YOLO for a learned icon)
+    // MARK: - Location fast-path (skip vision for a learned icon)
 
     /// Remember WHERE a located icon is (relative to the window) + a hash of a
-    /// fixed box there, so a later run can verify-and-click without YOLO.
+    /// fixed box there, so a later run can verify-and-point without vision.
     func rememberLocation(app: String, concept: String, axPoint: CGPoint, window: CGRect,
                           image: CGImage, screen: NSScreen) {
         guard !app.isEmpty, !concept.isEmpty, window.width > 1, window.height > 1 else { return }
@@ -67,7 +66,7 @@ final class IconMemory {
     }
 
     /// If we remember this icon's spot AND the pixels there still hash-match,
-    /// return the AX-global point to click — no YOLO, no vision, ~2ms. Else nil.
+    /// return the AX-global point to point at — no vision, ~2ms. Else nil.
     func recallLocation(app: String, concept: String, window: CGRect,
                         image: CGImage, screen: NSScreen) -> CGPoint? {
         guard !app.isEmpty, !concept.isEmpty, window.width > 1, window.height > 1 else { return nil }
@@ -82,7 +81,7 @@ final class IconMemory {
             DebugLogger.log("ICONMEM", "LOCATION recall miss '\(concept)' (dist \(dist) > \(Self.maxHamming)) — icon moved/changed")
             return nil
         }
-        DebugLogger.log("ICONMEM", "LOCATION recall HIT '\(concept)' in \(app) at (\(Int(point.x)),\(Int(point.y))) dist \(dist) — skipping YOLO")
+        DebugLogger.log("ICONMEM", "LOCATION recall HIT '\(concept)' in \(app) at (\(Int(point.x)),\(Int(point.y))) dist \(dist) — skipping vision")
         return point
     }
 
@@ -138,15 +137,14 @@ final class IconMemory {
         }
         guard inserted else { return }
         DebugLogger.log("ICONMEM", "remembered '\(concept)' in \(app) (\(store[k]?.count ?? 0) known)")
-        // Fleet-wide: the same app renders the same pixels on every Mac, so
-        // one user's verified icon makes it instantly recognizable for all.
+        // Also kept in the guide's local memory (GuideClient), merged back at launch.
         GuideClient.shared.storeIconHash(app: app.lowercased(),
                                             concept: Self.normalizeConcept(concept),
                                             hash: String(hash))
     }
 
-    /// Merges the fleet's learned icon hashes into the local store (called at
-    /// launch; best-effort, additive only).
+    /// Merges icon hashes saved in the guide's local memory into this store
+    /// (called at launch; additive only).
     func syncFromBackend() async {
         let icons = await GuideClient.shared.syncIconHashes()
         guard !icons.isEmpty else { return }
@@ -164,13 +162,9 @@ final class IconMemory {
             if merged > 0 { persist() }
         }
         if merged > 0 {
-            DebugLogger.log("ICONMEM", "synced \(merged) fleet icon hash(es) across \(icons.count) concepts")
+            DebugLogger.log("ICONMEM", "merged \(merged) saved icon hash(es) across \(icons.count) concepts")
         }
     }
-
-    // MARK: - Recall (read) — pick the box that matches a known icon
-
-    var isEmpty: Bool { queue.sync { store.isEmpty } }
 
     // MARK: - Perceptual hash
 

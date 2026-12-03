@@ -2,10 +2,10 @@ import AppKit
 
 /// Finds a distinctly-coloured control by its COLOUR — the red camera/record
 /// button, the green send arrow, a blue primary button. These are textless
-/// (OCR can't help), invisible to the accessibility tree, and just "a shape"
-/// to YOLO — but their colour is unmistakable. Pure on-device pixel analysis:
-/// no model, ~30ms, runs before the paid vision layers when the target's
-/// description names a colour.
+/// (OCR can't help) and often invisible to the accessibility tree — but their
+/// colour is unmistakable. Pure on-device pixel analysis: no model, ~30ms,
+/// runs before the Gemini vision call when the target's description names a
+/// colour.
 ///
 /// Approach: downscale → mask pixels matching the target hue (in HSV, which is
 /// robust to brightness/shadow) → find the largest connected blob → return its
@@ -35,7 +35,6 @@ final class ColorDetector {
         let t = text.lowercased()
         // Longest/most specific first isn't needed — names are distinct words.
         for name in colors.keys where t.contains(name) { return name }
-        if t.contains("grey") || t.contains("gray") { return nil } // not a "colour" target
         return nil
     }
 
