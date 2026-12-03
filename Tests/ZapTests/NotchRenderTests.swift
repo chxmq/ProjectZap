@@ -80,6 +80,56 @@ final class NotchRenderTests: XCTestCase {
         }, to: "\(dir)/orb-ring.png")
     }
 
+    /// Every Settings tab as it opens.
+    func testRenderSettingsTabs() throws {
+        guard let dir = ProcessInfo.processInfo.environment["ZAP_RENDER_DIR"] else {
+            throw XCTSkip("Set ZAP_RENDER_DIR to render Settings.")
+        }
+        for tab in SettingsTab.allCases {
+            SettingsWindowHandle.shared.requestedTab = tab
+            try render(SettingsView(), to: "\(dir)/settings-\(tab.rawValue).png")
+        }
+    }
+
+    /// Zap's button feedback in each state: rest, hover, pressed, disabled. Rows are the shapes Zap uses.
+    func testRenderButtonStates() throws {
+        guard let dir = ProcessInfo.processInfo.environment["ZAP_RENDER_DIR"] else {
+            throw XCTSkip("Set ZAP_RENDER_DIR to render the buttons.")
+        }
+        let labels: [AnyView] = [
+            AnyView(Text("Save").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(ZapTheme.onMars)
+                .padding(.horizontal, 13).frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(ZapTheme.marsGradient))
+                .shadow(color: ZapTheme.mars.opacity(0.35), radius: 7, x: 0, y: 3)),
+            AnyView(Text("Next").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(ZapTheme.ink)
+                .padding(.horizontal, 13).frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.06)))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))),
+            AnyView(Text("Stop").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(ZapTheme.inkSoft)
+                .padding(.horizontal, 10).frame(height: 32)),
+            AnyView(Image(systemName: "mic.fill").font(.system(size: 12, weight: .medium)).foregroundStyle(ZapTheme.inkSoft)
+                .frame(width: 28, height: 28).background(Circle().fill(Color.white.opacity(0.07)))),
+        ]
+        let grid = VStack(alignment: .leading, spacing: 14) {
+            ForEach(labels.indices, id: \.self) { i in
+                HStack(spacing: 18) {
+                    ZapButtonFeedback(pressed: false) { labels[i] }
+                    ZapButtonFeedback(hovering: true, pressed: false) { labels[i] }
+                    ZapButtonFeedback(hovering: true, pressed: true) { labels[i] }
+                    ZapButtonFeedback(pressed: false) { labels[i] }.disabled(true)
+                }
+            }
+        }
+        .padding(24)
+        .background(ZapBackground(compact: true))
+        // ImageRenderer draws the blend and scale the hover and press use; cacheDisplay skips them.
+        let renderer = ImageRenderer(content: grid.environment(\.colorScheme, .dark))
+        renderer.scale = 2
+        let image = try XCTUnwrap(renderer.cgImage)
+        try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+            .write(to: URL(fileURLWithPath: "\(dir)/buttons.png"))
+    }
+
     private func render<V: View>(_ view: V, to path: String) throws {
         let host = NSHostingView(rootView: view.background(Color(red: 0.17, green: 0.2, blue: 0.24)).environment(\.colorScheme, .dark))
         host.appearance = NSAppearance(named: .darkAqua)

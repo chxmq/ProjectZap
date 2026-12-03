@@ -525,8 +525,9 @@ private struct HistoryRow: View {
             .padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovering ? Color.white.opacity(0.06) : .clear))
             .contentShape(Rectangle())
+            .animation(.zapHover, value: hovering)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ZapButtonStyle())
         .onHover { hovering = $0 }
         .help(entry.steps != nil ? "Walk through this task again" : "See this answer")
     }
@@ -566,7 +567,7 @@ private struct InputField: View {
                         .frame(width: 28, height: 28)
                         .background(Circle().fill(text.isEmpty ? Color.white.opacity(0.12) : ZapTheme.mars))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ZapButtonStyle())
                 .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
                 .help("Send")
                 .accessibilityLabel("Send")
@@ -597,7 +598,7 @@ private struct RoundIcon: View {
                 .frame(width: 28, height: 28)
                 .background(Circle().fill(Color.white.opacity(0.07)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ZapButtonStyle())
         .help(help)
         .accessibilityLabel(help)
     }
@@ -693,7 +694,7 @@ private struct PrimaryButton: View {
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(ZapTheme.marsGradient))
                 .shadow(color: ZapTheme.mars.opacity(0.35), radius: 7, x: 0, y: 3)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ZapButtonStyle())
     }
 }
 
@@ -701,7 +702,6 @@ private struct SecondaryButton: View {
     let title: String
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
-    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
@@ -710,47 +710,42 @@ private struct SecondaryButton: View {
                 .foregroundStyle(enabled ? ZapTheme.ink : ZapTheme.inkFaint)
                 .padding(.horizontal, 13)
                 .frame(height: 32)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(hovering && enabled ? 0.10 : 0.06)))
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.06)))
                 .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .buttonStyle(ZapButtonStyle())
     }
 }
 
 private struct QuietButton: View {
     let title: String
     let action: () -> Void
-    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(hovering ? ZapTheme.ink : ZapTheme.inkSoft)
+                .foregroundStyle(ZapTheme.inkSoft)
                 .padding(.horizontal, 10)
                 .frame(height: 32)
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .buttonStyle(ZapButtonStyle())
     }
 }
 
 private struct FooterLink: View {
     let title: String
     let action: () -> Void
-    @State private var hovering = false
     init(_ title: String, action: @escaping () -> Void) { self.title = title; self.action = action }
 
     var body: some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(hovering ? ZapTheme.ink : ZapTheme.inkSoft)
+                .foregroundStyle(ZapTheme.inkSoft)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 2)
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        .buttonStyle(ZapButtonStyle())
     }
 }

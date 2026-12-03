@@ -36,6 +36,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @ObservedObject var settings = AppSettings.shared
     @State private var selected: SettingsTab = .provider
+    @Namespace private var tabHighlight
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -47,11 +49,17 @@ struct SettingsView: View {
                 Divider()
                     .opacity(0.08)
                 ScrollView {
-                    detail
-                        .padding(28)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    // The old page and the new one overlap while they crossfade, so nothing jumps.
+                    ZStack(alignment: .topLeading) {
+                        detail
+                            .id(selected)
+                            .transition(pageTransition)
+                    }
+                    .padding(28)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
             }
+            .animation(reduceMotion ? .zapFade : .smooth(duration: 0.24), value: selected)
         }
         .frame(width: 880, height: 640)
         .preferredColorScheme(.dark)
@@ -66,9 +74,18 @@ struct SettingsView: View {
 
     private func applyRequestedTab() {
         if let tab = SettingsWindowHandle.shared.requestedTab {
-            selected = tab
+            // Opening onto a tab shows it at once rather than crossfading from AI Provider.
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { selected = tab }
             SettingsWindowHandle.shared.requestedTab = nil
         }
+    }
+
+    /// The new page fades in rising a few points; the old one only fades, and quickly.
+    private var pageTransition: AnyTransition {
+        .asymmetric(insertion: reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)),
+                    removal: .opacity.animation(.easeOut(duration: 0.1)))
     }
 
     private var sidebar: some View {
@@ -106,16 +123,21 @@ struct SettingsView: View {
             .foregroundStyle(isSelected ? ZapTheme.ink : ZapTheme.inkSoft)
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isSelected ? Color.white.opacity(0.07) : .clear)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(isSelected ? ZapTheme.amber.opacity(0.45) : .clear, lineWidth: 1)
-            )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ZapButtonStyle())
+        // One highlight that slides to the chosen tab; with Reduce Motion each tab has its own, so it fades across.
+        // Outside the label, because ZapButtonStyle draws the label twice and a matched id must appear once.
+        .background {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(ZapTheme.amber.opacity(0.45), lineWidth: 1)
+                    )
+                    .matchedGeometryEffect(id: reduceMotion ? tab.id : "highlight", in: tabHighlight)
+            }
+        }
     }
 
     @ViewBuilder
@@ -206,7 +228,7 @@ private struct PrimaryButton: View {
                 )
                 .shadow(color: ZapTheme.mars.opacity(0.45), radius: 12, x: 0, y: 4)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ZapButtonStyle())
     }
 }
 
@@ -229,7 +251,7 @@ private struct GhostButton: View {
                         .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ZapButtonStyle())
     }
 }
 
@@ -237,6 +259,7 @@ private struct GhostButton: View {
 
 private struct ProviderSection: View {
     @ObservedObject var settings: AppSettings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let columns = [GridItem(.adaptive(minimum: 170, maximum: 200), spacing: 12)]
 
@@ -263,16 +286,27 @@ private struct ProviderSection: View {
 
             // Provider-specific configuration. Cloud providers all share the
             // same shape (model + API key); local providers (Ollama, Custom)
-            // need different fields entirely.
-            switch settings.llmBackend {
-            case .openAI, .anthropic, .gemini, .groq:
-                APIKeyConfigView(settings: settings)
-            case .ollama:
-                OllamaConfigView(settings: settings)
-            case .customLocal:
-                CustomLocalConfigView(settings: settings)
+            // need different fields entirely. Overlapping, so the swap crossfades in place.
+            ZStack(alignment: .topLeading) {
+                switch settings.llmBackend {
+                case .openAI, .anthropic, .gemini, .groq:
+                    APIKeyConfigView(settings: settings)
+                        .transition(configTransition)
+                case .ollama:
+                    OllamaConfigView(settings: settings)
+                        .transition(configTransition)
+                case .customLocal:
+                    CustomLocalConfigView(settings: settings)
+                        .transition(configTransition)
+                }
             }
         }
+        .animation(.zapFade, value: settings.llmBackend)
+    }
+
+    private var configTransition: AnyTransition {
+        .asymmetric(insertion: reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 6)),
+                    removal: .opacity.animation(.easeOut(duration: 0.1)))
     }
 
     private func switchProvider(to backend: LLMBackend) {
@@ -331,7 +365,7 @@ private struct APIKeyConfigView: View {
                                         .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
                                 )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ZapButtonStyle())
                         .help(revealKey ? "Hide API key" : "Show API key")
                     }
 
@@ -342,6 +376,8 @@ private struct APIKeyConfigView: View {
                         Text(apiKeyStatus)
                             .font(.caption)
                             .foregroundStyle(statusColor)
+                            .contentTransition(.opacity)
+                            .animation(.zapFade, value: apiKeyStatus)
                     }
                 }
             }
@@ -423,9 +459,10 @@ private struct ModelField: View {
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(ZapTheme.amber)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ZapButtonStyle())
                     }
                 }
+                .animation(.zapFade, value: settings.llmModel == settings.llmBackend.defaultModel)
                 HStack(spacing: 8) {
                     TextField(settings.llmBackend.defaultModel, text: $settings.llmModel)
                         .textFieldStyle(.roundedBorder)
@@ -515,8 +552,9 @@ private struct ProviderCard: View {
                     .strokeBorder(isSelected ? accent : Color.white.opacity(0.12), lineWidth: isSelected ? 1.5 : 1)
             )
             .shadow(color: isSelected ? accent.opacity(0.25) : .clear, radius: 12, x: 0, y: 4)
+            .animation(.zapHover, value: isHovering)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ZapButtonStyle())
         .onHover { isHovering = $0 }
     }
 
@@ -612,9 +650,10 @@ private struct OllamaConfigView: View {
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(ZapTheme.amber)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ZapButtonStyle())
                     }
                 }
+                .animation(.zapFade, value: settings.ollamaBaseURL == AppSettings.LocalDefaults.ollamaBaseURL)
                 HStack(spacing: 8) {
                     TextField(AppSettings.LocalDefaults.ollamaBaseURL, text: $settings.ollamaBaseURL)
                         .textFieldStyle(.roundedBorder)
@@ -632,6 +671,7 @@ private struct OllamaConfigView: View {
                     Text(probeStatus.summary)
                         .font(.caption)
                         .foregroundStyle(probeStatus.color)
+                        .contentTransition(.opacity)
                 }
                 if case .unreachable = probeStatus, !isOllamaAppInstalled {
                     Link("Install Ollama →",
@@ -640,6 +680,7 @@ private struct OllamaConfigView: View {
                         .foregroundStyle(ZapTheme.amber)
                 }
             }
+            .animation(.zapFade, value: probeStatus)
         }
     }
 
@@ -683,7 +724,7 @@ private struct OllamaConfigView: View {
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(ZapTheme.inkSoft)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ZapButtonStyle())
                     .help("Refresh installed models")
                 }
                 if installedModels.isEmpty {
@@ -707,7 +748,7 @@ private struct OllamaConfigView: View {
                     .labelsHidden()
                     .frame(maxWidth: 320)
                 }
-                if installedModels.first(where: { $0.name == settings.llmModel })?.seesImages == false {
+                if pickedModelIsTextOnly {
                     Label("`\(settings.llmModel)` can't read images. Zap works from your screen, so pick a vision model.",
                           systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 11, weight: .medium))
@@ -717,7 +758,13 @@ private struct OllamaConfigView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(ZapTheme.inkSoft)
             }
+            .animation(.zapFade, value: pickedModelIsTextOnly)
+            .animation(.zapFade, value: installedModels.isEmpty)
         }
+    }
+
+    private var pickedModelIsTextOnly: Bool {
+        installedModels.first(where: { $0.name == settings.llmModel })?.seesImages == false
     }
 
     // MARK: Recommended model pull
@@ -767,6 +814,8 @@ private struct OllamaConfigView: View {
                         .foregroundStyle(ZapTheme.inkSoft)
                 }
             }
+            .animation(.zapFade, value: isPulling)
+            .animation(.zapFade, value: isRecommendedInstalled)
         }
     }
 
@@ -880,9 +929,10 @@ private struct CustomLocalConfigView: View {
                                     .font(.system(size: 10, weight: .semibold))
                                     .foregroundStyle(ZapTheme.amber)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(ZapButtonStyle())
                         }
                     }
+                    .animation(.zapFade, value: settings.customLocalBaseURL == AppSettings.LocalDefaults.customLocalBaseURL)
                     HStack(spacing: 8) {
                         TextField(AppSettings.LocalDefaults.customLocalBaseURL, text: $settings.customLocalBaseURL)
                             .textFieldStyle(.roundedBorder)
@@ -898,7 +948,9 @@ private struct CustomLocalConfigView: View {
                             .font(.caption)
                             .foregroundStyle(probeStatus.color)
                             .fixedSize(horizontal: false, vertical: true)
+                            .contentTransition(.opacity)
                     }
+                    .animation(.zapFade, value: probeStatus)
                     Text("Full URL including `/v1` if your server expects it. Examples: FastVLM `http://127.0.0.1:8080/v1`, LM Studio `http://localhost:1234/v1`, llama.cpp server `http://localhost:8080/v1`, OpenRouter `https://openrouter.ai/api/v1`.")
                         .font(.system(size: 11))
                         .foregroundStyle(ZapTheme.inkSoft)
@@ -943,7 +995,7 @@ private struct CustomLocalConfigView: View {
                                         .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
                                 )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ZapButtonStyle())
                     }
 
                     HStack(spacing: 8) {
@@ -953,6 +1005,8 @@ private struct CustomLocalConfigView: View {
                         Text(tokenStatus)
                             .font(.caption)
                             .foregroundStyle(tokenStatusColor)
+                            .contentTransition(.opacity)
+                            .animation(.zapFade, value: tokenStatus)
                     }
                 }
             }
@@ -1251,6 +1305,7 @@ private struct HotkeyRow: View {
                 Text(isRecording ? "Press a key combo…" : settings.displayName(for: action))
                     .font(.system(size: 13, design: .monospaced))
                     .foregroundStyle(isRecording ? ZapTheme.amber : ZapTheme.ink)
+                    .contentTransition(.opacity)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .frame(minWidth: 200, alignment: .center)
@@ -1262,8 +1317,9 @@ private struct HotkeyRow: View {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .strokeBorder(isRecording ? ZapTheme.amber : Color.white.opacity(0.14), lineWidth: 1)
                     )
+                    .animation(.zapFade, value: isRecording)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ZapButtonStyle())
 
             Button {
                 settings.resetBinding(for: action)
@@ -1274,7 +1330,7 @@ private struct HotkeyRow: View {
                     .frame(width: 28, height: 28)
                     .background(Circle().fill(Color.white.opacity(0.05)))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ZapButtonStyle())
             .help("Reset to default")
         }
         .onDisappear { stopRecording() }
@@ -1367,6 +1423,7 @@ private struct OverlaySection: View {
 private struct HistorySection: View {
     @ObservedObject private var store = NotchModel.shared.session.store
     @State private var confirmClear = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -1394,6 +1451,7 @@ private struct HistorySection: View {
                     .padding(.top, 4)
                 }
             }
+            .animation(reduceMotion ? nil : .zapFade, value: store.entries.count)
         }
         .confirmationDialog("Clear all history?", isPresented: $confirmClear) {
             Button("Clear all", role: .destructive) { store.entries.forEach(store.delete) }
@@ -1422,12 +1480,12 @@ private struct HistorySection: View {
             } label: {
                 Image(systemName: "arrow.up.forward.app").foregroundStyle(ZapTheme.inkSoft)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ZapButtonStyle())
             .help(entry.steps != nil ? "Walk through this task again" : "Open this answer")
             Button { store.delete(entry) } label: {
                 Image(systemName: "trash").foregroundStyle(ZapTheme.inkSoft)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ZapButtonStyle())
             .help("Delete")
         }
         .padding(.vertical, 4)

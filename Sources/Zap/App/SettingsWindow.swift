@@ -13,6 +13,9 @@ enum SettingsWindow {
             created.title = "Zap Settings"
             created.styleMask = [.titled, .closable, .miniaturizable]
             created.isReleasedWhenClosed = false
+            // Dark title bar and plum backing from the first frame, so a light system theme never flashes through.
+            created.appearance = NSAppearance(named: .darkAqua)
+            created.backgroundColor = NSColor(ZapTheme.surface1)
             created.center()
             window = created
             SettingsWindowHandle.shared.window = created
