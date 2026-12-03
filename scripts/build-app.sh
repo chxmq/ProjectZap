@@ -12,8 +12,7 @@ set -euo pipefail
 
 CONFIG="${1:-debug}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"        # → repo root
-REPO="$ROOT"
-APP_DIR="${REPO}/build/Zap.app"
+APP_DIR="${ROOT}/build/Zap.app"
 BIN_NAME="Zap"
 BUNDLE_ID="com.zap.app"
 ENTITLEMENTS="${ROOT}/Sources/Zap/Resources/Zap.entitlements"
@@ -80,9 +79,9 @@ cat > "${APP_DIR}/Contents/Info.plist" <<PLIST
   <!-- false = show Dock icon + Cmd-Tab; true = menu-bar-only agent (looks like "won't open") -->
   <key>LSUIElement</key><false/>
   <key>CFBundleIconFile</key><string>Zap</string>
-  <key>NSScreenCaptureUsageDescription</key><string>Zap captures your screen to give AI rich visual context you can paste into any assistant.</string>
-  <key>NSMicrophoneUsageDescription</key><string>Zap uses the microphone to transcribe short voice notes alongside your screen.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>Zap uses Speech Recognition to transcribe short voice notes alongside your screen.</string>
+  <key>NSScreenCaptureUsageDescription</key><string>Zap reads your screen to answer questions about it and to point at the controls a task needs.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Zap uses the microphone when you speak a question or a task.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Zap uses Speech Recognition to turn what you say into text.</string>
   <key>NSAppleEventsUsageDescription</key><string>Zap uses automation to open apps and read the page you are on while it guides you through a task.</string>
   <key>NSHumanReadableCopyright</key><string>Copyright © 2026</string>
 </dict>

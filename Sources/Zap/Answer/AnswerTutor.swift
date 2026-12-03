@@ -36,10 +36,10 @@ struct AnswerTutor {
     identifiers as they appear on screen.
     """
 
-    func diagnose(snapshot: ScreenSnapshot, doubt: String, audio: Data?, knownTopics: [String]) async throws -> ScreenAnswer {
+    func diagnose(snapshot: ScreenSnapshot, doubt: String, knownTopics: [String]) async throws -> ScreenAnswer {
         let prompt = """
         App: \(snapshot.appName)
-        Student's doubt: \(doubt.isEmpty ? (audio == nil ? "(none typed: if there is a mistake on screen, pick it; otherwise pick the idea or step a learner would most likely need help with)" : "(spoken, in the attached audio; may mix English, Hindi or Kannada)") : doubt)
+        Student's doubt: \(doubt.isEmpty ? "(none typed: if there is a mistake on screen, pick it; otherwise pick the idea or step a learner would most likely need help with)" : doubt)
 
         Items:
         \(ScreenItems.promptList(snapshot.items))
@@ -69,10 +69,11 @@ struct AnswerTutor {
             ],
             "required": ["item_ids", "confidence", "topic", "question", "nudge", "direct"],
         ]
-        return try await json(ScreenAnswer.self, prompt: prompt, schema: schema, image: snapshot.image, audio: audio)
+        return try await json(ScreenAnswer.self, prompt: prompt, schema: schema, image: snapshot.image)
     }
 
-    enum Rung: Int, Codable { case nudge = 1, concept = 2, solution = 3 }
+    /// How much help an answer gave; stored on the history entry.
+    enum Rung: Int { case solution = 3 }
 
     func reply(to message: String, diagnosis: ScreenAnswer, thread: [Turn], snapshot: ScreenSnapshot) async throws -> FollowUpReply {
         let prompt = Self.replyPrompt(message, diagnosis: diagnosis, thread: thread, items: snapshot.items)
@@ -86,12 +87,12 @@ struct AnswerTutor {
             ],
             "required": ["reply", "solved", "gave_answer", "item_ids"],
         ]
-        return try await json(FollowUpReply.self, prompt: prompt, schema: schema, image: snapshot.image, audio: nil)
+        return try await json(FollowUpReply.self, prompt: prompt, schema: schema, image: snapshot.image)
     }
 
     static func replyPrompt(_ message: String, diagnosis: ScreenAnswer, thread: [Turn], items: [ScreenItem]) -> String {
         """
-        Topic: \(diagnosis.topic). HistoryEntry: \(diagnosis.question).
+        Topic: \(diagnosis.topic). Doubt: \(diagnosis.question).
         Hint already given: \(diagnosis.nudge)
         \(transcript(thread))Student now says: \(message)
 
@@ -117,8 +118,8 @@ struct AnswerTutor {
         thread.map { "Student: \($0.student)\nTutor: \($0.tutor)\n" }.joined()
     }
 
-    private func json<T: Decodable>(_ type: T.Type, prompt: String, schema: [String: Any], image: CGImage, audio: Data?) async throws -> T {
-        let text = try await send(prompt: prompt, schema: schema, image: image, audio: audio)
+    private func json<T: Decodable>(_ type: T.Type, prompt: String, schema: [String: Any], image: CGImage) async throws -> T {
+        let text = try await send(prompt: prompt, schema: schema, image: image)
         return try Self.decode(type, from: text)
     }
 
@@ -129,7 +130,7 @@ struct AnswerTutor {
         return try JSONDecoder().decode(type, from: Data(text[start...end].utf8))
     }
 
-    private func send(prompt: String, schema: [String: Any]?, image: CGImage, audio: Data?) async throws -> String {
+    private func send(prompt: String, schema: [String: Any], image: CGImage) async throws -> String {
         let key = AppSettings.normalizeSingleLineSecret(await AppSettings.shared.snapshot().apiKey(for: .gemini) ?? "")
         guard !key.isEmpty else { throw ZapError("Add your Gemini API key in Settings.") }
         let nsImage = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
@@ -137,13 +138,8 @@ struct AnswerTutor {
         guard let jpeg = await LLMImageEncoding.jpegData(from: nsImage, maxDimension: 1600) else {
             throw ZapError("Could not encode the screenshot.")
         }
-        var parts: [[String: Any]] = [["text": prompt], ["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]]]
-        if let audio { parts.append(["inlineData": ["mimeType": "audio/wav", "data": audio.base64EncodedString()]]) }
-        var config: [String: Any] = ["maxOutputTokens": 4096]
-        if let schema {
-            config["responseMimeType"] = "application/json"
-            config["responseSchema"] = schema
-        }
+        let parts: [[String: Any]] = [["text": prompt], ["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]]]
+        let config: [String: Any] = ["maxOutputTokens": 4096, "responseMimeType": "application/json", "responseSchema": schema]
         let body = try JSONSerialization.data(withJSONObject: [
             "systemInstruction": ["parts": [["text": Self.system]]],
             "contents": [["role": "user", "parts": parts]],

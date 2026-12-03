@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 
 /// Helpers for the Screen Recording permission, which is required for the
-/// vision fallback (capturing the screen to send to the model). Without it,
+/// screenshots Zap reads and sends to Gemini. Without it,
 /// `CGWindowListCreateImage` silently returns a black image.
 enum ScreenRecordingPermission {
 

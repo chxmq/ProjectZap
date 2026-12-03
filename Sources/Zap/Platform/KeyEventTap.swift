@@ -3,11 +3,11 @@ import ApplicationServices
 
 /// Global hotkeys via a CGEventTap (session level). Unlike
 /// `NSEvent.addGlobalMonitorForEvents`, this:
-///   1. fires regardless of which app is focused — including Waylo itself, and
+///   1. fires regardless of which app is focused — including Zap itself, and
 ///   2. CONSUMES the matched event, so neither the OS nor other apps also react
 ///      to the combo (no more clashing with input-source switching etc).
 ///
-/// Requires Accessibility permission (Waylo already needs it). All combos use
+/// Requires Accessibility permission (Zap already needs it). All combos use
 /// Control+Option+Command, which the OS and apps essentially never reserve.
 ///
 /// The tap is installed on the MAIN run loop, so its callback runs on the main
@@ -24,7 +24,7 @@ final class KeyEventTap: @unchecked Sendable {
 
     /// An observe-only matcher: fires when a key combo is pressed but does NOT
     /// consume the event, so the combo still reaches the OS / focused app (e.g.
-    /// ⌘Space still opens Spotlight while also advancing a Waylo guide step).
+    /// ⌘Space still opens Spotlight while also advancing a guide step).
     struct KeyObserver {
         let id: UUID
         let keyCode: CGKeyCode

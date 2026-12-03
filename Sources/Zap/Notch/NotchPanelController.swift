@@ -5,10 +5,9 @@ import Combine
 /// Hosts a Dynamic-Island / Boring-Notch style UI hanging from the Mac notch.
 ///
 /// Interaction is CLICK-DRIVEN (modeled on farzaa/clicky's MenuBarPanelManager),
-/// not hover-polling — the old 20Hz cursor poll + fixed oversized window was
-/// the source of the lag and the "stuck / swallows clicks" bugs. Instead:
-///   - collapsed while a guide runs → a small click-through-ish pill at the
-///     notch showing progress; clicking it opens the full panel;
+/// not hover-polling:
+///   - collapsed while a guide runs → a small click-through pill at the
+///     notch showing progress; clicking the notch opens the full panel;
 ///   - not running & not open → the window is hidden (the menu-bar icon opens it);
 ///   - open → the window is sized to FIT the content (no dead transparent area),
 ///     takes key focus for typing, and a click-outside monitor dismisses it
@@ -75,7 +74,7 @@ final class NotchPanelController: NSWindowController {
 
     func show() { applyState() }
 
-    /// Menu-bar icon / ⌃⌥⌘W: toggle the full panel open/closed.
+    /// Show or Hide Zap hotkey: toggle the full panel open/closed.
     func toggle() {
         NotchPanelController.expansion.expanded.toggle()
         applyState()
@@ -102,7 +101,7 @@ final class NotchPanelController: NSWindowController {
         }
 
         // Size the window to the SwiftUI content's natural height so there is no
-        // transparent dead zone to swallow clicks (the old bug). fittingSize is
+        // transparent dead zone to swallow clicks. fittingSize is
         // intrinsic to the SwiftUI content — no pre-resize needed (a resize
         // here caused a one-frame flicker on every state change).
         let fitting = hostingController.view.fittingSize
@@ -129,7 +128,7 @@ final class NotchPanelController: NSWindowController {
         // apps with long menus (Xcode) have real menu items under its left/
         // right wings — a progress indicator must never swallow those clicks
         // (clicky's rule: never block the user's app). Open the panel via the
-        // menu-bar icon or ⌃⌥⌘W instead. Only the expanded panel is interactive.
+        // notch, the menu-bar icon or a hotkey instead. Only the expanded panel is interactive.
         window.ignoresMouseEvents = !expanded
         window.orderFrontRegardless()
 
@@ -198,8 +197,8 @@ final class NotchPanelController: NSWindowController {
 
 /// Shared open state. `expanded` drives the full panel; the collapsed pill is
 /// shown automatically while a guide runs. No hover state — interaction is
-/// click-driven (open via menu-bar icon / hotkey / clicking the pill; close
-/// via the chevron or a click outside).
+/// click-driven (open via the notch, menu-bar icon or a hotkey; close via
+/// the pill, Esc or a click outside).
 final class NotchExpansion: ObservableObject {
     @Published var expanded = false
 }

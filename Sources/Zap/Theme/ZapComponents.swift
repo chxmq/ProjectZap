@@ -4,61 +4,49 @@ import SwiftUI
 
 // Custom-drawn lightning bolt + "Zap" wordmark, plays on the brand name.
 // The bolt uses a warm amber-to-Mars gradient with a soft Mars-colored glow.
-// Re-used everywhere the brand should appear so the visual identity is
-// consistent across HUD, Ask, Live, Settings, Permissions, and the
-// Recording pill.
+// Used by the notch pill, Settings and the guide overlay.
 
 struct ZapWordmark: View {
     enum Size {
-        case extraSmall, small, medium, large
+        case small, medium
 
         var fontSize: CGFloat {
             switch self {
-            case .extraSmall: 12
             case .small: 14
             case .medium: 17
-            case .large: 21
             }
         }
 
         var boltWidth: CGFloat {
             switch self {
-            case .extraSmall: 7
             case .small: 9
             case .medium: 11
-            case .large: 13
             }
         }
 
         var boltHeight: CGFloat {
             switch self {
-            case .extraSmall: 11
             case .small: 14
             case .medium: 17
-            case .large: 20
             }
         }
 
         var spacing: CGFloat {
             switch self {
-            case .extraSmall: 3
             case .small: 4
             case .medium: 5
-            case .large: 6
             }
         }
 
         var glowRadius: CGFloat {
             switch self {
-            case .extraSmall: 3
             case .small: 4
             case .medium: 5
-            case .large: 6
             }
         }
     }
 
-    var size: Size = .large
+    let size: Size
     var showsText: Bool = true
 
     var body: some View {

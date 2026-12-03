@@ -3,7 +3,7 @@ import SwiftUI
 /// Zap's look: warm off-white ink on deep cosmic plum, Mars and amber for action,
 /// plasma for questions, aurora for done.
 enum ZapTheme {
-    // Ink (text) - warm off-white from the landing page
+    // Ink (text): warm off-white
     static let ink = Color(red: 0.953, green: 0.933, blue: 0.898)
     static let inkSoft = Color(red: 0.953, green: 0.933, blue: 0.898).opacity(0.72)
     static let inkFaint = Color(red: 0.953, green: 0.933, blue: 0.898).opacity(0.45)
@@ -34,8 +34,8 @@ enum ZapTheme {
     )
 }
 
-/// Cinematic dark background with a warm orange/plasma glow ring at the top
-/// and deep cosmic base — distilled version of the landing page's planet glow.
+/// Dark plum background with a Mars glow at the top right and a plasma glow
+/// at the bottom left, behind the notch panel and Settings.
 struct ZapBackground: View {
     var compact: Bool = false
 

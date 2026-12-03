@@ -1,5 +1,4 @@
 import AppKit
-import AVFoundation
 import SwiftUI
 
 // MARK: - SettingsView with sidebar layout
@@ -151,7 +150,7 @@ private struct SectionHeader: View {
             Text(eyebrow.uppercased())
                 .font(.system(size: 10, weight: .semibold))
                 .tracking(2)
-                .foregroundStyle(ZapTheme.inkFaint)
+                .foregroundStyle(ZapTheme.inkSoft)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
                     .font(.system(size: 26, weight: .bold))
@@ -302,7 +301,7 @@ private struct APIKeyConfigView: View {
                     Text("API Key — \(settings.llmBackend.displayName)".uppercased())
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(2)
-                        .foregroundStyle(ZapTheme.inkFaint)
+                        .foregroundStyle(ZapTheme.inkSoft)
 
                     HStack(spacing: 6) {
                         Group {
@@ -362,7 +361,7 @@ private struct APIKeyConfigView: View {
 
     private var statusColor: Color {
         if apiKeyStatusIsError { return ZapTheme.mars }
-        return settings.apiKey == nil ? ZapTheme.inkFaint : ZapTheme.aurora
+        return settings.apiKey == nil ? ZapTheme.inkSoft : ZapTheme.aurora
     }
 
     private func reload() {
@@ -403,9 +402,7 @@ private struct APIKeyConfigView: View {
     }
 }
 
-/// Local model config — Base URL and an editable model field, shared by
-/// the OpenAI-compatible providers (OpenAI / Anthropic / Gemini / Groq do
-/// not show this; they use APIKeyConfigView's `ModelField`).
+/// Editable model id with a reset to the provider's default.
 private struct ModelField: View {
     @ObservedObject var settings: AppSettings
 
@@ -416,7 +413,7 @@ private struct ModelField: View {
                     Text("Model".uppercased())
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(2)
-                        .foregroundStyle(ZapTheme.inkFaint)
+                        .foregroundStyle(ZapTheme.inkSoft)
                     Spacer()
                     if settings.llmModel != settings.llmBackend.defaultModel {
                         Button {
@@ -434,7 +431,7 @@ private struct ModelField: View {
                     .frame(maxWidth: 320)
                 Text("Default for \(settings.llmBackend.displayName) is `\(settings.llmBackend.defaultModel)`.")
                     .font(.system(size: 11))
-                    .foregroundStyle(ZapTheme.inkFaint)
+                    .foregroundStyle(ZapTheme.inkSoft)
             }
         }
     }
@@ -536,10 +533,7 @@ private struct ProviderCard: View {
 // MARK: - Ollama config
 
 /// Local Ollama configuration: base URL, connection probe, installed
-/// models picker, and a recommended-model pull CTA.
-///
-/// The chat traffic itself is handled by `OllamaProvider`; this view only
-/// touches the native `/api/...` endpoints via `OllamaService`.
+/// models picker, and a recommended-model pull CTA, via `OllamaService`.
 private struct OllamaConfigView: View {
     @ObservedObject var settings: AppSettings
     @State private var probeStatus: ProbeStatus = .idle
@@ -568,7 +562,7 @@ private struct OllamaConfigView: View {
 
         var color: Color {
             switch self {
-            case .idle, .probing: ZapTheme.inkFaint
+            case .idle, .probing: ZapTheme.inkSoft
             case .ok: ZapTheme.aurora
             case .unreachable: ZapTheme.mars
             }
@@ -594,7 +588,7 @@ private struct OllamaConfigView: View {
                     Text("Ollama URL".uppercased())
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(2)
-                        .foregroundStyle(ZapTheme.inkFaint)
+                        .foregroundStyle(ZapTheme.inkSoft)
                     Spacer()
                     if settings.ollamaBaseURL != AppSettings.LocalDefaults.ollamaBaseURL {
                         Button {
@@ -669,7 +663,7 @@ private struct OllamaConfigView: View {
                     Text("Model".uppercased())
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(2)
-                        .foregroundStyle(ZapTheme.inkFaint)
+                        .foregroundStyle(ZapTheme.inkSoft)
                     Spacer()
                     Button(action: refreshTags) {
                         Image(systemName: "arrow.clockwise")
@@ -682,7 +676,7 @@ private struct OllamaConfigView: View {
                 if installedModels.isEmpty {
                     Text("No models installed yet — pull one below or run `ollama pull qwen3-vl:8b` in Terminal.")
                         .font(.system(size: 11))
-                        .foregroundStyle(ZapTheme.inkFaint)
+                        .foregroundStyle(ZapTheme.inkSoft)
                     TextField(settings.llmBackend.defaultModel, text: $settings.llmModel)
                         .textFieldStyle(.roundedBorder)
                         .frame(maxWidth: 320)
@@ -702,7 +696,7 @@ private struct OllamaConfigView: View {
                 }
                 Text("Recommended: `qwen3-vl:8b` — strongest open vision-language model under 10B.")
                     .font(.system(size: 11))
-                    .foregroundStyle(ZapTheme.inkFaint)
+                    .foregroundStyle(ZapTheme.inkSoft)
             }
         }
     }
@@ -715,7 +709,7 @@ private struct OllamaConfigView: View {
                 Text("Recommended model".uppercased())
                     .font(.system(size: 10, weight: .semibold))
                     .tracking(2)
-                    .foregroundStyle(ZapTheme.inkFaint)
+                    .foregroundStyle(ZapTheme.inkSoft)
 
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -856,7 +850,7 @@ private struct CustomLocalConfigView: View {
                         Text("Base URL".uppercased())
                             .font(.system(size: 10, weight: .semibold))
                             .tracking(2)
-                            .foregroundStyle(ZapTheme.inkFaint)
+                            .foregroundStyle(ZapTheme.inkSoft)
                         Spacer()
                         if settings.customLocalBaseURL != AppSettings.LocalDefaults.customLocalBaseURL {
                             Button {
@@ -888,7 +882,7 @@ private struct CustomLocalConfigView: View {
                     }
                     Text("Full URL including `/v1` if your server expects it. Examples: FastVLM `http://127.0.0.1:8080/v1`, LM Studio `http://localhost:1234/v1`, llama.cpp server `http://localhost:8080/v1`, OpenRouter `https://openrouter.ai/api/v1`.")
                         .font(.system(size: 11))
-                        .foregroundStyle(ZapTheme.inkFaint)
+                        .foregroundStyle(ZapTheme.inkSoft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -900,7 +894,7 @@ private struct CustomLocalConfigView: View {
                     Text("Bearer token (optional)".uppercased())
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(2)
-                        .foregroundStyle(ZapTheme.inkFaint)
+                        .foregroundStyle(ZapTheme.inkSoft)
 
                     HStack(spacing: 6) {
                         Group {
@@ -963,7 +957,7 @@ private struct CustomLocalConfigView: View {
 
     private var tokenStatusColor: Color {
         if tokenStatusIsError { return ZapTheme.mars }
-        return tokenDraft.isEmpty ? ZapTheme.inkFaint : ZapTheme.aurora
+        return tokenDraft.isEmpty ? ZapTheme.inkSoft : ZapTheme.aurora
     }
 
     private func reload() {
@@ -1004,7 +998,7 @@ private struct CustomLocalConfigView: View {
     }
 
     /// Probe the configured Custom (Local) endpoint to confirm a server is
-    /// actually listening *before* the user triggers a real Capture / Ask.
+    /// actually listening.
     ///
     /// Strategy is "try the OpenAI-compatible endpoint first, fall back to
     /// FastVLM/mlx-style health":
@@ -1108,7 +1102,7 @@ private struct CustomLocalConfigView: View {
         case NSURLErrorCannotConnectToHost,
              NSURLErrorCannotFindHost,
              NSURLErrorNotConnectedToInternet:
-            return .unreachable("Couldn't connect to \(host)\(port). Is the server running? For FastVLM: ./mac/scripts/start-fastvlm.sh status")
+            return .unreachable("Couldn't connect to \(host)\(port). Is the server running?")
         case NSURLErrorTimedOut:
             return .unreachable("Connection timed out talking to \(host)\(port). The server may be loading weights — try again in a moment.")
         case NSURLErrorBadURL, NSURLErrorUnsupportedURL:
@@ -1139,7 +1133,7 @@ private enum CustomLocalProbeStatus: Equatable {
 
     var color: Color {
         switch self {
-        case .idle, .probing: ZapTheme.inkFaint
+        case .idle, .probing: ZapTheme.inkSoft
         case .ok: ZapTheme.aurora
         case .unreachable: ZapTheme.mars
         }

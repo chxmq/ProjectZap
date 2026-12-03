@@ -38,10 +38,10 @@ final class AnswerSession: ObservableObject {
         solved = false; busy = false
     }
 
-    func ask(audio: Data? = nil) async {
+    func ask() async {
         guard !busy else { return }
         let typed = question
-        if audio == nil, Self.isGreeting(typed) {
+        if Self.isGreeting(typed) {
             reset()
             status = Self.greetingReply
             say(Self.greetingReply)
@@ -58,7 +58,7 @@ final class AnswerSession: ObservableObject {
             let shot = try await AnswerCapture.capture()
             guard run == generation else { return }
             phase = .thinking
-            let found = try await tutor.diagnose(snapshot: shot, doubt: typed, audio: audio, knownTopics: store.recentTopics)
+            let found = try await tutor.diagnose(snapshot: shot, doubt: typed, knownTopics: store.recentTopics)
             guard run == generation else { return }
             // A leftover question would be re-sent, and would override the next spoken one.
             question = ""

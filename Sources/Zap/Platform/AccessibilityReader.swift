@@ -2,51 +2,10 @@ import ApplicationServices
 import AppKit
 import Foundation
 
+/// Lists the front app's controls with their screen frames, for the screen tutor.
 enum AccessibilityReader {
 
-    /// Returns the title of the frontmost on-screen window for the given
-    /// process, or nil if there is none / it's unnamed. Uses only the
-    /// `optionOnScreenOnly` flag, which doesn't require Screen Recording
-    /// permission for the *title* (only for window contents).
-    private static func topmostWindowTitle(forPid pid: pid_t) -> String? {
-        let opts: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
-        guard let raw = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] else { return nil }
-        let candidates = raw.filter { ($0[kCGWindowOwnerPID as String] as? pid_t) == pid }
-        // Lower window-layer == closer to user. Layer 0 is the normal
-        // application window plane.
-        let sorted = candidates.sorted { lhs, rhs in
-            let l = (lhs[kCGWindowLayer as String] as? Int) ?? Int.max
-            let r = (rhs[kCGWindowLayer as String] as? Int) ?? Int.max
-            return l < r
-        }
-        for w in sorted {
-            if let name = w[kCGWindowName as String] as? String, !name.isEmpty {
-                return name
-            }
-        }
-        return nil
-    }
-
     // MARK: - Safe helpers
-
-    /// Copies the system-wide focused UI element. Returns nil on failure or unexpected type.
-    private static func copyFocusedElement() -> AXUIElement? {
-        let systemWide = AXUIElementCreateSystemWide()
-        var focused: CFTypeRef?
-        let err = AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focused)
-        guard err == .success, let focused else { return nil }
-        guard CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
-        return (focused as! AXUIElement) // safe after type check
-    }
-
-    /// Returns the AXWindow of an element, if present.
-    private static func copyWindow(of element: AXUIElement) -> AXUIElement? {
-        var window: CFTypeRef?
-        let err = AXUIElementCopyAttributeValue(element, kAXWindowAttribute as CFString, &window)
-        guard err == .success, let window else { return nil }
-        guard CFGetTypeID(window) == AXUIElementGetTypeID() else { return nil }
-        return (window as! AXUIElement) // safe after type check
-    }
 
     /// AXValue → CGPoint, with strict CFGetTypeID checks. We use a per-type
     /// helper instead of a generic one because Swift's `unsafeBitCast(0, to:)`
@@ -79,31 +38,6 @@ enum AccessibilityReader {
         return AXValueGetType(axValue) == type ? axValue : nil
     }
 
-    private static func collectText(from element: AXUIElement, depth: Int = 0, deadline: Date) -> String {
-        guard depth < 40, Date() < deadline else { return "" }
-        var parts: [String] = []
-
-        if let v = copyStringAttribute(element, kAXValueAttribute as CFString), !v.isEmpty {
-            parts.append(v)
-        }
-        if let t = copyStringAttribute(element, kAXTitleAttribute as CFString), !t.isEmpty {
-            parts.append(t)
-        }
-
-        var children: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &children) == .success,
-           let arr = children as? [AXUIElement]
-        {
-            for child in arr.prefix(200) {
-                if Date() >= deadline { break }
-                let sub = collectText(from: child, depth: depth + 1, deadline: deadline)
-                if !sub.isEmpty { parts.append(sub) }
-            }
-        }
-
-        return parts.joined(separator: "\n")
-    }
-
     private static func copyStringAttribute(_ element: AXUIElement, _ attr: CFString) -> String? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attr, &value) == .success else { return nil }
@@ -112,21 +46,19 @@ enum AccessibilityReader {
         return nil
     }
 
-    // MARK: - UI Element Map (for Live Guide coordinate anchoring)
+    // MARK: - UI element map
 
     struct UIElementInfo {
         let label: String
-        let role: String
         let screenFrame: CGRect
     }
 
     /// Walks the focused window's AX tree and collects interactable
     /// elements (buttons, links, text fields, checkboxes, etc.) with
-    /// their screen-space frames. The Live Guide prompt can then list
-    /// these so the model picks a known element and we supply pixel-
-    /// perfect coordinates rather than relying on the model to guess.
-    static func collectInteractableElements(on screen: NSScreen, maxCount: Int = 40) -> [UIElementInfo] {
-        guard PermissionChecker.isAccessibilityTrusted else { return [] }
+    /// their screen-space frames, so the tutor can point at a known
+    /// control instead of guessing coordinates.
+    static func collectInteractableElements(maxCount: Int = 40) -> [UIElementInfo] {
+        guard AXIsProcessTrusted() else { return [] }
         // Keyboard focus is Zap's while the student types in its non-activating panel, so ask the app underneath.
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return [] }
@@ -139,7 +71,7 @@ enum AccessibilityReader {
         let root = window as! AXUIElement
         var results: [UIElementInfo] = []
         let deadline = Date().addingTimeInterval(0.3)
-        collectElements(from: root, into: &results, depth: 0, deadline: deadline, maxCount: maxCount, screen: screen)
+        collectElements(from: root, into: &results, depth: 0, deadline: deadline, maxCount: maxCount)
         return results
     }
 
@@ -156,8 +88,7 @@ enum AccessibilityReader {
         into results: inout [UIElementInfo],
         depth: Int,
         deadline: Date,
-        maxCount: Int,
-        screen: NSScreen
+        maxCount: Int
     ) {
         guard depth < 25, Date() < deadline, results.count < maxCount else { return }
 
@@ -177,7 +108,7 @@ enum AccessibilityReader {
                    size.width > 2, size.height > 2
                 {
                     let frame = CGRect(origin: pos, size: size)
-                    results.append(UIElementInfo(label: label, role: role, screenFrame: frame))
+                    results.append(UIElementInfo(label: label, screenFrame: frame))
                 }
             }
         }
@@ -188,7 +119,7 @@ enum AccessibilityReader {
         {
             for child in arr.prefix(150) {
                 if Date() >= deadline || results.count >= maxCount { break }
-                collectElements(from: child, into: &results, depth: depth + 1, deadline: deadline, maxCount: maxCount, screen: screen)
+                collectElements(from: child, into: &results, depth: depth + 1, deadline: deadline, maxCount: maxCount)
             }
         }
     }

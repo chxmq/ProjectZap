@@ -3,11 +3,6 @@ import Foundation
 /// Helpers for talking to Ollama's *native* HTTP API (`/api/...`), used by
 /// the Settings UI to detect installation, list installed models, and pull
 /// new ones with progress.
-///
-/// Chat traffic also uses the native `/api/chat` endpoint — see
-/// `OllamaProvider` for why we DO NOT use the OpenAI-compat shim at
-/// `/v1/chat/completions` (it doesn't pass through the `think` parameter
-/// or `options.num_ctx`, both of which are essential for Qwen3-VL).
 struct OllamaService {
     /// Base URL without trailing `/v1`. Read from `AppSettings.ollamaBaseURL`.
     let baseURL: URL
@@ -17,8 +12,6 @@ struct OllamaService {
         guard !trimmed.isEmpty, let url = URL(string: trimmed) else { return nil }
         self.baseURL = url
     }
-
-    init(baseURL: URL) { self.baseURL = baseURL }
 
     // MARK: - /api/version
 

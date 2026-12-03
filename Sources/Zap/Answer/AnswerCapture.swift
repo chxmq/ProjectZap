@@ -22,7 +22,7 @@ enum AnswerCapture {
         let displayID = CGDirectDisplayID(truncating: number)
         // Read the front app and its controls before anything of ours changes focus.
         let appName = NSWorkspace.shared.frontmostApplication?.localizedName ?? "Unknown app"
-        let controls = AccessibilityReader.collectInteractableElements(on: screen, maxCount: 60)
+        let controls = AccessibilityReader.collectInteractableElements(maxCount: 60)
 
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {

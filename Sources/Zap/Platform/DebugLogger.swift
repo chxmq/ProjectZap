@@ -7,21 +7,12 @@ import os
 /// where NSLog output from a GUI app is not reliably captured.
 ///
 /// Stream them with:
-///   log stream --predicate 'subsystem == "com.waylo.macos.debug"' --level debug
+///   log stream --predicate 'subsystem == "com.zap.app"' --level debug
 /// or after the fact:
-///   log show --predicate 'subsystem == "com.waylo.macos.debug"' --last 5m --info --debug
+///   log show --predicate 'subsystem == "com.zap.app"' --last 5m --info --debug
 final class DebugLogger {
-    static var isEnabled = true
-
     private static let logger = Logger(subsystem: "com.zap.app", category: "Guide")
 
-    /// In-memory ring buffer of recent lines, powering the panel's
-    /// "Copy debug report" — testers can paste a failure without ever
-    /// touching `log show`. Guarded by a lock: log() is called from the main
-    /// actor, detection tasks, and the nonisolated training logger.
-    private static let bufferLock = NSLock()
-    private static var buffer: [String] = []
-    private static let bufferCap = 300
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "HH:mm:ss.SSS"
@@ -31,7 +22,7 @@ final class DebugLogger {
     /// Plain-text file sink: every line is appended to a log file so tools can
     /// read the trace DIRECTLY (no `log show`, no pasting a report). Truncated
     /// once per launch so each session's file stays small and relevant.
-    /// Path: ~/Library/Logs/Waylo/agent-debug.log
+    /// Path: ~/Library/Logs/Zap/agent-debug.log
     static let logFileURL: URL = {
         let dir = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs/Zap", isDirectory: true)
@@ -48,16 +39,10 @@ final class DebugLogger {
     }()
 
     static func log(_ tag: String, _ message: String) {
-        guard isEnabled else { return }
         // .public so the dynamic values aren't redacted to <private>.
         logger.log("[\(tag, privacy: .public)] \(message, privacy: .public)")
 
         let line = "\(timeFormatter.string(from: Date())) [\(tag)] \(message)"
-
-        bufferLock.lock()
-        buffer.append(line)
-        if buffer.count > bufferCap { buffer.removeFirst(buffer.count - bufferCap) }
-        bufferLock.unlock()
 
         // Append to the on-disk trace (Release included — that's the point).
         fileLock.lock()
@@ -71,10 +56,10 @@ final class DebugLogger {
         #endif
     }
 
-    /// Logs ONLY while a guide or agent task is running. For continuous
-    /// observers (frontmost-app tracking) that would otherwise write an
-    /// idle-time activity trail into the buffer — Waylo should record nothing
-    /// about what the user does between tasks.
+    /// Logs ONLY while a guide is running. For continuous observers
+    /// (frontmost-app tracking) that would otherwise write an idle-time
+    /// activity trail into the log — Zap should record nothing about what
+    /// the user does between tasks.
     static func logDuringTask(_ tag: String, _ message: String) {
         let active = Thread.isMainThread
             ? MainActor.assumeIsolated { GuidanceEngine.shared.isRunning }

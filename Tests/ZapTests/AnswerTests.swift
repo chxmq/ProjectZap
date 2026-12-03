@@ -44,7 +44,7 @@ final class AnswerTests: XCTestCase {
         let prompt = AnswerTutor.replyPrompt("but why?", diagnosis: found,
                                             thread: [Turn(student: "earlier point", tutor: "earlier answer")],
                                             items: [ScreenItem(id: 1, text: "line on screen now", rect: .zero)])
-        for part in ["earlier point", "earlier answer", "but why?", "1| line on screen now", "Do NOT state the fix"] {
+        for part in ["Doubt: q", "earlier point", "earlier answer", "but why?", "1| line on screen now", "Do NOT state the fix"] {
             XCTAssertTrue(prompt.contains(part), part)
         }
     }

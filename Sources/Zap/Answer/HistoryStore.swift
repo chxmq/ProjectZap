@@ -62,11 +62,7 @@ final class HistoryStore: ObservableObject {
         save()
     }
 
-    func image(for doubt: HistoryEntry) -> NSImage? {
-        doubt.imageFile.flatMap { NSImage(contentsOf: folder.appendingPathComponent($0)) }
-    }
-
-    /// Saves the region around the problem so it can be shown unmarked later.
+    /// Saves the region around the problem as a PNG beside the history file.
     func saveCrop(of snapshot: ScreenSnapshot, around target: CGRect, id: UUID) -> (file: String, box: CGRect)? {
         let display = snapshot.display
         let area = Self.cropArea(around: target, in: display)

@@ -22,7 +22,7 @@ fi
 TMP_MASTER="$(mktemp -t zapicon).png"
 trap 'rm -f "$TMP_MASTER"' EXIT
 
-# Source file is JPEG data with .png extension; normalize to real PNG for iconutil.
+# Re-encode through sips so iconutil always gets a PNG it accepts.
 sips -s format png "$SRC" --out "$TMP_MASTER" >/dev/null
 
 rm -rf "$ICONSET"

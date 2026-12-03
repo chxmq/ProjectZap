@@ -46,17 +46,6 @@ enum LLMBackend: String, CaseIterable, Identifiable {
         case .customLocal: "~/.zap/models/fastvlm-1.5b"
         }
     }
-
-    /// Whether this backend authenticates via Bearer API key. Local backends
-    /// (Ollama, Custom) skip the key by default but Custom *may* carry an
-    /// optional auth token for proxied / self-hosted setups.
-    var requiresAPIKey: Bool {
-        switch self {
-        case .openAI, .anthropic, .gemini, .groq: true
-        case .ollama, .customLocal: false
-        }
-    }
-
 }
 
 // MARK: - Hotkey actions
@@ -133,27 +122,9 @@ enum HotkeyKeycodes {
 
 // MARK: - Snapshot
 
-/// Immutable, sendable view of the subset of `AppSettings` that LLM
-/// providers and the capture pipeline actually need at call time.
-///
-/// Why this exists: `AppSettings` is an `ObservableObject` whose
-/// `@Published` properties are intended to be read on the main thread
-/// (SwiftUI observation is main-thread). Provider methods are async and
-/// run on the cooperative thread pool, so reading `AppSettings.shared.*`
-/// directly from inside a provider was a textbook data race. Capturing
-/// a `Snapshot` once on the main actor before kicking off the provider
-/// call sidesteps the race entirely without needing every read site to
-/// hop manually.
+/// API keys read once on the main actor, so async Gemini calls never read
+/// `AppSettings` off the main thread.
 struct AppSettingsSnapshot: Sendable {
-    let llmBackend: LLMBackend
-    let llmModel: String
-    let apiKey: String?
-    let ollamaBaseURL: String
-    let customLocalBaseURL: String
-    /// Per-provider key lookups, read once on the main actor at snapshot
-    /// time. Useful when a code path knows it wants a *specific* provider's
-    /// key regardless of the currently-selected backend (e.g. Live Guide
-    /// always wants the Gemini key).
     let apiKeysByBackend: [LLMBackend: String]
 
     func apiKey(for backend: LLMBackend) -> String? {
@@ -163,18 +134,14 @@ struct AppSettingsSnapshot: Sendable {
 
 // MARK: - AppSettings
 
-/// `AppSettings` itself is *not* `@MainActor` — too many UI bindings would
-/// have to switch to async reads. Instead, provider/pipeline code that
-/// runs off the main actor takes an `AppSettingsSnapshot` produced from
-/// the main thread, while UI code keeps reading the published properties
-/// directly under SwiftUI's normal main-thread guarantee.
+/// Not `@MainActor`: SwiftUI reads the published properties on the main
+/// thread, and code off the main actor takes an `AppSettingsSnapshot`.
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
 
     private let defaults = UserDefaults.standard
     private var apiKeyCache: [String: String] = [:]
     private var apiKeyCacheLoaded = false
-    private var apiKeyCacheDeferred = true
 
     @Published var llmBackend: LLMBackend {
         didSet { defaults.set(llmBackend.rawValue, forKey: Keys.llmBackend) }
@@ -208,23 +175,13 @@ final class AppSettings: ObservableObject {
 
     /// API key for the **currently selected** provider. Each provider has its own
     /// keychain entry so switching providers no longer wipes another's key.
-    var apiKey: String? {
-        get { cachedAPIKey(for: llmBackend) }
-        set {
-            do {
-                try setAPIKey(newValue)
-            } catch {
-                NSLog("Zap: could not save API key — %@", error.localizedDescription)
-            }
-        }
-    }
+    var apiKey: String? { cachedAPIKey(for: llmBackend) }
 
     /// Saves the API key. Throws if the keychain rejects the write so the UI can
     /// surface a real failure (full disk, locked keychain, etc.) instead of pretending success.
-    func setAPIKey(_ value: String?, for backend: LLMBackend? = nil) throws {
+    func setAPIKey(_ value: String?) throws {
         warmAPIKeyCache()
-        let target = backend ?? llmBackend
-        let account = keychainAccount(for: target)
+        let account = keychainAccount(for: llmBackend)
         let existingRaw = apiKeyCache[account]
         let normalized: String?
         if let v = value, !v.isEmpty {
@@ -250,26 +207,17 @@ final class AppSettings: ObservableObject {
         cachedAPIKey(for: backend)
     }
 
+    /// Nil until the cache is warmed, so launching never reads the Keychain.
     private func cachedAPIKey(for backend: LLMBackend) -> String? {
-        let account = keychainAccount(for: backend)
-        if let cached = apiKeyCache[account] { return cached }
-        if apiKeyCacheLoaded { return nil }
-        if apiKeyCacheDeferred { return nil }
-        loadAPIKeyCache()
-        return apiKeyCache[account]
+        apiKeyCache[keychainAccount(for: backend)]
     }
 
     /// Call this explicitly before any code that actually needs API keys
-    /// (e.g. snapshot, settings UI, provider calls). Avoids triggering
-    /// macOS keychain prompts on every app launch for unsigned builds.
+    /// (snapshot, saving a key). Avoids triggering macOS keychain prompts
+    /// on every app launch for unsigned builds.
     func warmAPIKeyCache() {
-        loadAPIKeyCache()
-    }
-
-    private func loadAPIKeyCache() {
         guard !apiKeyCacheLoaded else { return }
         apiKeyCacheLoaded = true
-        apiKeyCacheDeferred = false
         for b in LLMBackend.allCases {
             let acct = keychainAccount(for: b)
             if let k = KeychainHelper.get(acct) {
@@ -294,10 +242,7 @@ final class AppSettings: ObservableObject {
 
     // MARK: - Snapshot
 
-    /// Captures the subset of state that off-main-actor code (LLM
-    /// providers, capture pipeline) needs into a `Sendable` value. Call
-    /// this from the main thread immediately before kicking off a
-    /// provider request.
+    /// Call on the main actor right before a Gemini request.
     @MainActor
     func snapshot() -> AppSettingsSnapshot {
         warmAPIKeyCache()
@@ -307,14 +252,7 @@ final class AppSettings: ObservableObject {
                 keys[backend] = k
             }
         }
-        return AppSettingsSnapshot(
-            llmBackend: llmBackend,
-            llmModel: llmModel,
-            apiKey: keys[llmBackend],
-            ollamaBaseURL: ollamaBaseURL,
-            customLocalBaseURL: customLocalBaseURL,
-            apiKeysByBackend: keys
-        )
+        return AppSettingsSnapshot(apiKeysByBackend: keys)
     }
 
     // MARK: - Per-provider model

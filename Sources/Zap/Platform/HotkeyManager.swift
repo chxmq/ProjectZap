@@ -14,7 +14,7 @@ final class HotkeyManager {
     /// Local monitor — fires when **Zap itself** is the frontmost app.
     /// `addGlobalMonitorForEvents` only delivers events from *other* apps,
     /// so without a local twin, hotkeys silently no-op while the user is
-    /// interacting with Zap's own panels (Ask popover, Settings window).
+    /// interacting with Zap's own windows (notch panel, Settings window).
     private var localMonitor: Any?
     private var actionHandlers: [HotkeyAction: () -> Void] = [:]
     private var observers: Set<AnyCancellable> = []

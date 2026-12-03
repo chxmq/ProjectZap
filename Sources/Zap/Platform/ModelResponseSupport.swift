@@ -16,8 +16,7 @@ enum LLMErrorParsing {
         return "HTTP \(status)"
     }
 
-    /// Best-effort extraction of the provider's `message` field from any of
-    /// the JSON shapes our supported backends use.
+    /// Best-effort extraction of the `message` field from an error body.
     private static func extractRawMessage(from data: Data) -> String? {
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
         if let err = json["error"] as? [String: Any] {
@@ -29,9 +28,9 @@ enum LLMErrorParsing {
     }
 
     /// Translate well-known failure modes into something a user can ACT on,
-    /// instead of a wall of provider boilerplate. We deliberately match on
+    /// instead of a wall of API boilerplate. We deliberately match on
     /// substrings of the upstream message because the JSON shape & status
-    /// codes drift between provider versions.
+    /// codes drift between API versions.
     private static func actionableHint(for status: Int, message: String) -> String? {
         let lower = message.lowercased()
 
@@ -46,19 +45,11 @@ enum LLMErrorParsing {
             || lower.contains("ratelimit")
             || lower.contains("resource_exhausted")
         if isQuota {
-            // Gemini-specific: free-tier-zero is the single most common form
-            // of "the moment I clicked Live it died" we see, so we name the
-            // remedies inline.
+            // A free tier switched off for a model is the most common failure, so name the remedies inline.
             if lower.contains("free_tier") || lower.contains("free tier") || lower.contains("generativelanguage") {
                 return "Your Google Gemini key is out of free-tier quota for this model. Either switch to a model that still has free quota (try gemini-3.8-flash) in Settings → AI Provider, or enable billing for this Google Cloud project at aistudio.google.com."
             }
-            if lower.contains("anthropic") || lower.contains("claude") {
-                return "Anthropic rate-limited this request. Wait a few seconds and click Retry, or switch to a different provider in Settings → AI Provider."
-            }
-            if lower.contains("openai") || lower.contains("insufficient_quota") {
-                return "Your OpenAI key has no remaining quota. Check billing at platform.openai.com, or switch provider in Settings → AI Provider."
-            }
-            return "The AI provider rate-limited or out-of-quota'd this request. Try again in a moment, or switch provider in Settings → AI Provider."
+            return "Gemini rate-limited this request. Try again in a moment."
         }
 
         // --- 401 / 403 / 400 auth (Gemini often returns 400/403 for bad keys) ---
@@ -70,7 +61,7 @@ enum LLMErrorParsing {
             || lower.contains("invalid api_key")
         let maybeKeyOn400 = status == 400 && (mentionsBadKey || lower.contains("permission_denied"))
         if status == 401 || status == 403 || mentionsBadKey || maybeKeyOn400 {
-            return "Your API key was rejected. Open Zap Settings → AI Provider and paste a fresh key for the selected provider."
+            return "Your API key was rejected. Open Zap Settings → AI Provider and paste a fresh Google Gemini key."
         }
 
         // --- model not found ---
@@ -80,31 +71,17 @@ enum LLMErrorParsing {
 
         // --- payload too large (image too big) ---
         if status == 413 || lower.contains("too large") || lower.contains("request entity too large") {
-            return "Screenshot was too large for the provider. Lower Quality in Settings → Capture and try again."
+            return "The screenshot was too large for Gemini."
         }
 
         return nil
     }
 }
 
-/// One-shot retry helper for transient HTTP / network failures.
-///
-/// Cloud providers (OpenAI, Anthropic, Gemini, Groq) all surface
-/// occasional 5xx, 408, and `URLError.timedOut` even on healthy
-/// accounts — typically when the provider is hot-swapping a backend
-/// or the user's wifi briefly drops. Bouncing up to the UI on the
-/// first hiccup makes Zap feel flaky; one quick retry with backoff
-/// resolves the vast majority without the user noticing.
-///
-/// We deliberately do NOT retry:
-/// - 401 / 403 (auth) — the key is wrong, retrying won't help.
-/// - 400 / 404 / 413 (request shape) — same.
-/// - 429 (rate limit) — retrying immediately would just dig the
-///   user further into their quota window.
-/// - User-cancelled tasks (`CancellationError` / `URLError.cancelled`).
+/// Downscales a screenshot to JPEG for a Gemini request.
 enum LLMImageEncoding {
-    /// `NSImage.lockFocus` / `NSGraphicsContext` are main-thread-only; LLM
-    /// providers call from async contexts, so we hop before resizing.
+    /// `NSImage.lockFocus` / `NSGraphicsContext` are main-thread-only; Gemini
+    /// calls run in async contexts, so we hop before resizing.
     static func jpegData(from image: NSImage, maxDimension: CGFloat) async -> Data? {
         await MainActor.run {
             let target = image.resized(maxDimension: maxDimension)
