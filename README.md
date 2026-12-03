@@ -136,7 +136,6 @@ Tests/ZapTests/     unit tests: answers, guide, hotkeys, notch rendering
 scripts/            build, signing, icon and DMG packaging scripts
 site/               the Zap website (site/downloads/Zap.dmg comes from scripts/package-dmg.sh)
 assets/             brand artwork
-demo/               a short Python exercise with an off-by-one bug, to try Zap on
 ```
 
 ## Carried over vs built at Code Rush
@@ -149,7 +148,7 @@ demo/               a short Python exercise with an off-by-one bug, to try Zap o
   - guidance that backs off as you learn a task (`Guide/Engine/LearnerProgress.swift`);
   - History of questions and tasks;
   - the wiring: menu bar, Dock, hotkeys, push-to-talk and settings;
-  - the tests and the demo.
+  - the tests.
 
 ## Technologies
 Swift, SwiftUI, AppKit, ScreenCaptureKit, Vision, Accessibility API, Speech, AVFoundation, Google Gemini API. No third-party Swift packages.
