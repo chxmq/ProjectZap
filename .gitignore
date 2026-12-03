@@ -13,3 +13,6 @@ __pycache__/
 
 # Built by scripts/package-dmg.sh; not committed.
 site/downloads/
+
+# Local agent worktrees and tool state.
+.claude/
