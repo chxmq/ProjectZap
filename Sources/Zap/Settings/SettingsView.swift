@@ -35,7 +35,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @ObservedObject var settings = AppSettings.shared
-    @State private var selected: SettingsTab = .provider
+    /// Opens straight onto a requested tab, so there is no first frame of AI Provider.
+    @State private var selected: SettingsTab = SettingsWindowHandle.shared.requestedTab ?? .provider
     @Namespace private var tabHighlight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -401,6 +402,8 @@ private struct APIKeyConfigView: View {
     }
 
     private func reload() {
+        // Read the saved keys now; otherwise Settings says "No API key saved" until Zap's first request.
+        settings.warmAPIKeyCache()
         apiKeyDraft = settings.apiKey ?? ""
         apiKeyStatusIsError = false
         apiKeyStatus = settings.apiKey == nil
@@ -1034,6 +1037,7 @@ private struct CustomLocalConfigView: View {
     }
 
     private func reload() {
+        settings.warmAPIKeyCache()
         tokenDraft = settings.apiKey ?? ""
         tokenStatusIsError = false
         tokenStatus = tokenDraft.isEmpty
@@ -1226,7 +1230,8 @@ final class SettingsWindowHandle {
             // a SECOND deep-link invocation while the window is already
             // open still switches tabs (onAppear has already fired by
             // then and won't pick up a freshly-set requestedTab on its own).
-            if let tab = requestedTab {
+            // A new window reads the request when it is created; only an open one needs telling.
+            if let tab = requestedTab, window != nil {
                 NotificationCenter.default.post(
                     name: .zapSettingsTabRequested,
                     object: nil,
@@ -1450,16 +1455,20 @@ private struct OverlaySection: View {
         }
     }
 
+    /// Text on the left, the switch at the right edge, so every switch lines up.
     private func toggle(_ title: String, _ detail: String, _ value: Binding<Bool>) -> some View {
-        Toggle(isOn: value) {
+        HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(ZapTheme.ink)
                 Text(detail).font(.system(size: 12)).foregroundStyle(ZapTheme.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            Spacer(minLength: 0)
+            Toggle(title, isOn: value)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .tint(ZapTheme.mars)
         }
-        .toggleStyle(.switch)
-        .tint(ZapTheme.mars)
         .padding(.vertical, 4)
     }
 }

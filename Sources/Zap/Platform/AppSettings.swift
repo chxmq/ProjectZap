@@ -29,7 +29,7 @@ enum LLMBackend: String, CaseIterable, Identifiable {
         switch self {
         case .openAI: "GPT-6.1 Terra · GPT-6 Luna"
         case .anthropic: "Claude Opus 5.5 · Haiku 5.5"
-        case .gemini: "Gemini 4 Hydrogen · 3.5 Flash-Lite"
+        case .gemini: "Gemini 4 · 3.5 Flash-Lite"
         case .groq: "Qwen 3.8 27B · fastest cloud"
         case .ollama: "Qwen 3.5 9B · runs offline"
         case .customLocal: "Any OpenAI-compatible server"
