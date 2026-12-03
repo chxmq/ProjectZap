@@ -151,6 +151,21 @@ final class ModelClientTests: XCTestCase {
 
     // MARK: Routing and grounding
 
+    func testErrorsNameTheProviderThatRefused() {
+        let refused = LLMErrorParsing.actionableHint(for: 401, message: "invalid x-api-key", provider: .anthropic)
+        XCTAssertEqual(refused?.contains("Anthropic rejected your API key"), true)
+        XCTAssertEqual(refused?.contains("Gemini"), false)
+        XCTAssertEqual(LLMErrorParsing.actionableHint(for: 429, message: "rate limit", provider: .groq)?.hasPrefix("Groq"), true)
+        XCTAssertEqual(LLMErrorParsing.actionableHint(for: 429, message: "free_tier_requests, limit: 0", provider: .gemini)?
+            .contains("free-tier quota"), true)
+    }
+
+    func testKeyPrefixesCatchACutOffPaste() {
+        XCTAssertFalse("k-ant-usr-abc".hasPrefix(LLMBackend.anthropic.keyPrefix!))
+        XCTAssertTrue("sk-ant-api03-abc".hasPrefix(LLMBackend.anthropic.keyPrefix!))
+        XCTAssertNil(LLMBackend.ollama.keyPrefix)
+    }
+
     func testEndpointsForEveryProvider() {
         func route(_ p: LLMBackend) -> ModelRoute {
             ModelRoute(provider: p, chosenModel: "", apiKey: "k", ollamaBaseURL: "http://localhost:11434/", customBaseURL: "http://localhost:8080/v1")

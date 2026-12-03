@@ -61,6 +61,17 @@ enum LLMBackend: String, CaseIterable, Identifiable {
         }
     }
 
+    /// How this provider's API keys begin, to catch a paste that lost its first characters.
+    var keyPrefix: String? {
+        switch self {
+        case .anthropic: "sk-ant-"
+        case .openAI: "sk-"
+        case .groq: "gsk_"
+        case .gemini: "AIza"
+        case .ollama, .customLocal: nil
+        }
+    }
+
     /// Defaults earlier builds saved that no longer serve requests; a saved one means "use the current default".
     static func isRetired(_ model: String) -> Bool {
         model.hasPrefix("gemini-2.")

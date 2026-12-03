@@ -409,6 +409,10 @@ private struct APIKeyConfigView: View {
         apiKeyStatus = settings.apiKey == nil
             ? "No API key saved for \(settings.llmBackend.displayName)"
             : "API key saved in \(KeychainHelper.storeName) for \(settings.llmBackend.displayName)"
+        if let saved = settings.apiKey, let prefix = settings.llmBackend.keyPrefix, !saved.hasPrefix(prefix) {
+            apiKeyStatusIsError = true
+            apiKeyStatus = "\(settings.llmBackend.displayName) keys start with “\(prefix)”, but the saved one starts with “\(saved.prefix(3))…”. Paste the whole key again."
+        }
     }
 
     private func save() {
@@ -419,6 +423,11 @@ private struct APIKeyConfigView: View {
             apiKeyStatus = trimmed.isEmpty
                 ? "No API key saved for \(settings.llmBackend.displayName)"
                 : "Saved in \(KeychainHelper.storeName) for \(settings.llmBackend.displayName)"
+            // Saved anyway, in case a provider changes its format; but a cut-off paste is the usual cause of "key rejected".
+            if let prefix = settings.llmBackend.keyPrefix, !trimmed.isEmpty, !trimmed.hasPrefix(prefix) {
+                apiKeyStatusIsError = true
+                apiKeyStatus = "Saved, but \(settings.llmBackend.displayName) keys start with “\(prefix)” and this one starts with “\(trimmed.prefix(3))…”. Check you copied all of it."
+            }
         } catch let error as NSError {
             apiKeyStatusIsError = true
             apiKeyStatus = ApiKeyErrorMessage.friendly(for: error)

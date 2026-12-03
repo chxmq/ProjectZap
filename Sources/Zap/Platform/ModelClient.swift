@@ -147,7 +147,7 @@ enum ModelClient {
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     if includeOptional, ModelRequest.rejectsOptionalField(status: status, body: data) { continue }
                     guard (200..<300).contains(status) else {
-                        lastError = ZapError(LLMErrorParsing.friendlyMessage(from: data, status: status))
+                        lastError = ZapError(LLMErrorParsing.friendlyMessage(from: data, status: status, provider: provider))
                         DebugLogger.log("MODEL", "\(job) \(provider.rawValue)/\(model) failed \(status): \(String(decoding: data.prefix(300), as: UTF8.self))")
                         if status == 401 || status == 403 { throw lastError }
                         break

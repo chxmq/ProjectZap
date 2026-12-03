@@ -1,13 +1,13 @@
 import AppKit
 import Foundation
 
-/// Shared by every Gemini call: readable error messages and screenshot encoding.
+/// Shared by every model call: readable error messages and screenshot encoding.
 enum LLMErrorParsing {
-    static func friendlyMessage(from data: Data, status: Int) -> String {
+    static func friendlyMessage(from data: Data, status: Int, provider: LLMBackend) -> String {
         let raw = String(data: data, encoding: .utf8) ?? ""
         let rawMessage = extractRawMessage(from: data) ?? raw
 
-        if let actionable = actionableHint(for: status, message: rawMessage) {
+        if let actionable = actionableHint(for: status, message: rawMessage, provider: provider) {
             return actionable
         }
 
@@ -31,8 +31,9 @@ enum LLMErrorParsing {
     /// instead of a wall of API boilerplate. We deliberately match on
     /// substrings of the upstream message because the JSON shape & status
     /// codes drift between API versions.
-    private static func actionableHint(for status: Int, message: String) -> String? {
+    static func actionableHint(for status: Int, message: String, provider: LLMBackend) -> String? {
         let lower = message.lowercased()
+        let name = provider.displayName
 
         // --- 429 / quota / rate limits (before loose "API key" heuristics) ---
         // Gemini sends `quota_metric: ...free_tier_requests, limit: 0` once a
@@ -46,10 +47,10 @@ enum LLMErrorParsing {
             || lower.contains("resource_exhausted")
         if isQuota {
             // A free tier switched off for a model is the most common failure, so name the remedies inline.
-            if lower.contains("free_tier") || lower.contains("free tier") || lower.contains("generativelanguage") {
+            if provider == .gemini, lower.contains("free_tier") || lower.contains("free tier") || lower.contains("generativelanguage") {
                 return "Your Google Gemini key is out of free-tier quota for this model. Either switch to a model that still has free quota (try gemini-3.8-flash) in Settings → AI Provider, or enable billing for this Google Cloud project at aistudio.google.com."
             }
-            return "Gemini rate-limited this request. Try again in a moment."
+            return "\(name) rate-limited this request. Try again in a moment."
         }
 
         // --- 401 / 403 / 400 auth (Gemini often returns 400/403 for bad keys) ---
@@ -61,7 +62,7 @@ enum LLMErrorParsing {
             || lower.contains("invalid api_key")
         let maybeKeyOn400 = status == 400 && (mentionsBadKey || lower.contains("permission_denied"))
         if status == 401 || status == 403 || mentionsBadKey || maybeKeyOn400 {
-            return "Your API key was rejected. Open Zap Settings → AI Provider and paste a fresh Google Gemini key."
+            return "\(name) rejected your API key. Open Zap Settings → AI Provider and paste your full \(name) key again."
         }
 
         // --- model not found ---
@@ -71,14 +72,14 @@ enum LLMErrorParsing {
 
         // --- payload too large (image too big) ---
         if status == 413 || lower.contains("too large") || lower.contains("request entity too large") {
-            return "The screenshot was too large for Gemini."
+            return "The screenshot was too large for \(name)."
         }
 
         return nil
     }
 }
 
-/// Downscales a screenshot to JPEG for a Gemini request.
+/// Downscales a screenshot to JPEG for a model request.
 enum LLMImageEncoding {
     /// `NSImage.lockFocus` / `NSGraphicsContext` are main-thread-only; Gemini
     /// calls run in async contexts, so we hop before resizing.
