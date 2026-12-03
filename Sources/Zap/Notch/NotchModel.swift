@@ -81,26 +81,29 @@ final class NotchModel: ObservableObject {
         page = .home
     }
 
+    /// The mic button and ⇧⌘L: tap to talk; tap again, or go quiet, to send.
+    /// MicHandler answers every capture exactly once, so `listening` always resets
+    /// (push-to-talk taking the mic ends this one as `.cancelled`).
     func toggleListening() {
-        if listening {
-            MicHandler.shared.stopListening()
-            listening = false
-            return
-        }
+        if listening { return MicHandler.shared.stop() }
         listening = true
-        MicHandler.shared.listen { [weak self] transcript in
-            Task { @MainActor in
-                guard let self, self.listening else { return }
-                self.listening = false
-                let said = (transcript ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                if said.isEmpty { return }
-                // A follow-up while an answer is open continues that thread; mid-guide, submit corrects the guide.
-                if !GuidanceEngine.shared.isRunning, self.session.diagnosis != nil {
-                    self.session.replyText = said
-                    await self.session.sendReply()
-                } else {
-                    await self.submit(said)
+        session.status = nil
+        MicHandler.shared.listen { [weak self] outcome in
+            guard let self else { return }
+            self.listening = false
+            switch outcome {
+            case .heard(let said):
+                Task {
+                    // A follow-up while an answer is open continues that thread; mid-guide, submit corrects the guide.
+                    if !GuidanceEngine.shared.isRunning, self.session.diagnosis != nil {
+                        self.session.replyText = said
+                        await self.session.sendReply()
+                    } else {
+                        await self.submit(said)
+                    }
                 }
+            case .failed(let why): self.session.status = why
+            case .cancelled: break
             }
         }
     }

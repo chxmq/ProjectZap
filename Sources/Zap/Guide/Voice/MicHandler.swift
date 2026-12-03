@@ -1,13 +1,16 @@
 import Speech
 import AVFoundation
 
-/// Speech-to-text using SFSpeechRecognizer for voice input.
+/// Speech-to-text for the panel's mic button (tap: ends itself on silence) and
+/// push-to-talk (hold: ends on release).
 ///
-/// On macOS, capturing audio needs BOTH Speech-Recognition authorization AND
-/// Microphone (TCC) access. We request both up front, report partial results so
-/// a transcript survives even if no "final" arrives, and log every stage so the
-/// "empty transcript" failure mode is debuggable.
+/// One capture at a time: starting one cancels the other, and every `listen`
+/// gets exactly one `Outcome`, so whoever started it always resets. On macOS,
+/// capturing needs BOTH Speech-Recognition and Microphone (TCC) access; a
+/// missing one is reported as a failure line, never a silent no-op.
+@MainActor
 final class MicHandler {
+    enum Outcome: Equatable { case heard(String), cancelled, failed(String) }
 
     /// Words users commonly say to Zap — supplied as `contextualStrings` so the
     /// recognizer biases toward them (big accuracy win for short domain words).
@@ -35,100 +38,74 @@ final class MicHandler {
     /// Rebuilt when the user's language preference changes (en/hi/pa).
     private var recognizer = LanguagePreference.current.recognizer
     private var recognizerLanguage = LanguagePreference.current
-    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
-    private var recognitionTask: SFSpeechRecognitionTask?
-    private let audioEngine = AVAudioEngine()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    /// A fresh engine per capture: a reused one keeps a stale tap or input format
+    /// after a failed start or a device change, and installing a tap twice crashes.
+    private var engine: AVAudioEngine?
 
-    private var latestTranscript = ""
-    private var didComplete = false
-    private var completion: ((String?) -> Void)?
-    private var bufferCount = 0
-    /// Incremented per listen() call. Timers and recognizer callbacks from an
-    /// older session carry their session id and are ignored, so a stale 6s
-    /// timeout (or a cancelled task's error callback) can never finalize a
-    /// NEWER listening session early.
-    private var sessionID = 0
-    /// True while a hold-to-talk capture is running (no fixed 6s window).
-    private var pushToTalkActive = false
+    private var completion: ((Outcome) -> Void)?
+    private var transcript = ""
+    private var hold = false
+    private var startedAt: TimeInterval = 0
+    private var lastWordsAt: TimeInterval?
+    private var stoppedAt: TimeInterval?
+    /// Bumped per capture so a late callback or tick from an older one is ignored.
+    private var session = 0
 
     private init() {}
 
     /// Request BOTH speech recognition and microphone authorization up front.
-    func requestPermission() {
+    nonisolated func requestPermission() {
         SFSpeechRecognizer.requestAuthorization { status in
-            DebugLogger.log("MIC", "speech auth = \(status.rawValue) (\(Self.speechAuthName(status)))")
+            DebugLogger.log("MIC", "speech auth = \(status.rawValue)")
         }
         AVCaptureDevice.requestAccess(for: .audio) { granted in
             DebugLogger.log("MIC", "microphone access granted = \(granted)")
         }
     }
 
-    /// Push-to-talk: start listening now and keep going until `endPushToTalk()`
-    /// is called (on hotkey RELEASE). The whole held utterance becomes the
-    /// transcript — no fixed window. A 30s safety cap prevents a stuck key from
-    /// recording forever.
-    func startPushToTalk(completion: @escaping (String?) -> Void) {
-        listen(completion: completion, pushToTalk: true)
-    }
+    /// Starts a capture, cancelling any other. `hold`: push-to-talk, which runs
+    /// until `stop()`; otherwise it also stops itself once the speaker goes quiet.
+    func listen(hold: Bool = false, completion: @escaping (Outcome) -> Void) {
+        cancel()
+        session += 1
+        let id = session
+        self.completion = completion
+        self.hold = hold
+        transcript = ""
+        startedAt = Self.now
+        lastWordsAt = nil
+        stoppedAt = nil
+        // Zap must not transcribe its own voice.
+        Speaker.shared.stop()
+        NotchModel.shared.session.stopSpeaking()
 
-    /// Stops a push-to-talk capture and finalizes whatever was heard.
-    func endPushToTalk() {
-        guard pushToTalkActive else { return }
-        pushToTalkActive = false
-        DebugLogger.log("MIC", "push-to-talk released — finalizing (buffers=\(bufferCount), partial='\(latestTranscript)')")
-        recognitionRequest?.endAudio()
-        if audioEngine.isRunning {
-            audioEngine.stop()
-            audioEngine.inputNode.removeTap(onBus: 0)
-        }
-        let session = sessionID
-        // Give the recognizer up to ~1s to emit a final result, else use the partial.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            guard let self = self, session == self.sessionID, !self.didComplete else { return }
-            self.finish(self.latestTranscript.isEmpty ? nil : self.latestTranscript, session: session)
-        }
-    }
-
-    /// Listens for a single utterance and calls `completion` with the transcript.
-    /// `pushToTalk`: when true, there is no fixed 6s window — capture runs until
-    /// `endPushToTalk()` (with a 30s safety cap).
-    func listen(completion: @escaping (String?) -> Void, pushToTalk: Bool = false) {
-        stopListening()
-        sessionID += 1
-        let session = sessionID
-        pushToTalkActive = pushToTalk
-
-        // Pick up a language change since the last listen.
         let pref = LanguagePreference.current
         if pref != recognizerLanguage {
             recognizerLanguage = pref
             recognizer = pref.recognizer
             DebugLogger.log("MIC", "recognizer language → \(pref.rawValue)")
         }
-        self.completion = completion
-        self.latestTranscript = ""
-        self.didComplete = false
-        self.bufferCount = 0
 
-        // --- Authorization checks (fail loud, not silent) ---
-        let speechAuth = SFSpeechRecognizer.authorizationStatus()
-        guard speechAuth == .authorized else {
-            DebugLogger.log("MIC", "BLOCKED: speech auth = \(Self.speechAuthName(speechAuth)). Requesting…")
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized: break
+        case .notDetermined:
             SFSpeechRecognizer.requestAuthorization { _ in }
-            finish(nil, session: session)
-            return
+            return finish(.failed("Allow Speech Recognition for Zap, then try again."))
+        default:
+            return finish(.failed("Speech Recognition is off for Zap. Turn it on in Privacy & Security, then try again."))
         }
-        let micAuth = AVCaptureDevice.authorizationStatus(for: .audio)
-        guard micAuth == .authorized else {
-            DebugLogger.log("MIC", "BLOCKED: microphone auth = \(micAuth.rawValue). Requesting…")
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: break
+        case .notDetermined:
             AVCaptureDevice.requestAccess(for: .audio) { _ in }
-            finish(nil, session: session)
-            return
+            return finish(.failed("Allow the microphone for Zap, then try again."))
+        default:
+            return finish(.failed("The microphone is off for Zap. Turn it on in Privacy & Security, then try again."))
         }
-        guard let recognizer = recognizer, recognizer.isAvailable else {
-            DebugLogger.log("MIC", "BLOCKED: recognizer unavailable (offline?)")
-            finish(nil, session: session)
-            return
+        guard let recognizer, recognizer.isAvailable else {
+            return finish(.failed("Speech recognition isn't available right now. Check your internet connection."))
         }
 
         let request = SFSpeechAudioBufferRecognitionRequest()
@@ -141,94 +118,127 @@ final class MicHandler {
         // Bias recognition toward the words users actually say to Zap, so
         // "italic", "bigger", "Pages" etc. are far less likely to be mis-heard.
         request.contextualStrings = MicHandler.vocabulary
-        if #available(macOS 13.0, *) { request.addsPunctuation = false }
-        recognitionRequest = request
+        request.addsPunctuation = false
 
-        let inputNode = audioEngine.inputNode
-        let format = inputNode.outputFormat(forBus: 0)
-        DebugLogger.log("MIC", "input format sampleRate=\(Int(format.sampleRate)) channels=\(format.channelCount)")
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
-            DebugLogger.log("MIC", "BLOCKED: invalid input format (mic busy or no device)")
-            finish(nil, session: session)
-            return
+            return finish(.failed("No microphone found. Plug one in, then try again."))
         }
-
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            self?.bufferCount += 1
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             request.append(buffer)
         }
-
-        audioEngine.prepare()
+        self.engine = engine
+        self.request = request
+        engine.prepare()
         do {
-            try audioEngine.start()
-            DebugLogger.log("MIC", "listening… (engine started)")
+            try engine.start()
         } catch {
-            DebugLogger.log("MIC", "ERROR: audioEngine.start failed: \(error.localizedDescription)")
-            finish(nil, session: session)
-            return
+            return finish(.failed("The microphone couldn't start: \(error.localizedDescription)"))
         }
+        DebugLogger.log("MIC", "listening (hold=\(hold), \(Int(format.sampleRate)) Hz)")
 
-        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            guard let self = self, session == self.sessionID else { return }
-            if let result = result {
-                self.latestTranscript = result.bestTranscription.formattedString
-                if result.isFinal {
-                    DebugLogger.log("MIC", "final transcript: '\(self.latestTranscript)'")
-                    self.finish(self.latestTranscript, session: session)
+        task = recognizer.recognitionTask(with: request) { result, error in
+            let text = result?.bestTranscription.formattedString
+            let isFinal = result?.isFinal ?? false
+            let failure = error?.localizedDescription
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    MicHandler.shared.recognized(text, isFinal: isFinal, error: failure, session: id)
                 }
             }
-            if let error = error {
-                DebugLogger.log("MIC", "recognition ended (\(error.localizedDescription)); buffers=\(self.bufferCount) partial='\(self.latestTranscript)'")
-                self.finish(self.latestTranscript.isEmpty ? nil : self.latestTranscript, session: session)
-            }
         }
+        watch(id)
+    }
 
-        // Tap mode: fixed 6s window. Hold mode: no window (endPushToTalk stops
-        // it), but a 30s safety cap so a stuck key can't record forever.
-        let cap: Double = pushToTalk ? 30 : 6
-        DispatchQueue.main.asyncAfter(deadline: .now() + cap) { [weak self] in
-            guard let self = self, session == self.sessionID,
-                  self.audioEngine.isRunning, !self.didComplete else { return }
-            DebugLogger.log("MIC", "\(Int(cap))s cap — finalizing (buffers=\(self.bufferCount), partial='\(self.latestTranscript)')")
-            self.pushToTalkActive = false
-            self.recognitionRequest?.endAudio()
-            self.audioEngine.stop()
-            self.audioEngine.inputNode.removeTap(onBus: 0)
-            // Give the recognizer ~1s to emit a final result; else use the partial.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                guard let self = self, session == self.sessionID, !self.didComplete else { return }
-                self.finish(self.latestTranscript.isEmpty ? nil : self.latestTranscript, session: session)
+    /// Done talking: stops the mic and hands over what was heard (after up to
+    /// `finalWait` for the recognizer's final result).
+    func stop() {
+        guard completion != nil, stoppedAt == nil else { return }
+        stoppedAt = Self.now
+        DebugLogger.log("MIC", "stop — finalizing (partial='\(transcript)')")
+        stopAudio()
+        request?.endAudio()
+    }
+
+    /// Drops the capture; its owner gets `.cancelled`.
+    func cancel() {
+        finish(.cancelled)
+    }
+
+    /// What a running capture does next. Tap mode stops `silence` s after the
+    /// words stop changing (`nothingHeard` s if it hears nothing); both modes stop
+    /// at `cap` s; after a stop the recognizer gets `finalWait` s for its final result.
+    enum Next: Equatable { case wait, stop, finish }
+    static let silence: TimeInterval = 2, nothingHeard: TimeInterval = 8
+    static let cap: TimeInterval = 30, finalWait: TimeInterval = 1
+
+    static func next(hold: Bool, startedAt: TimeInterval, lastWordsAt: TimeInterval?,
+                     stoppedAt: TimeInterval?, now: TimeInterval) -> Next {
+        if let stoppedAt { return now - stoppedAt >= finalWait ? .finish : .wait }
+        if now - startedAt >= cap { return .stop }
+        if hold { return .wait }
+        if let lastWordsAt { return now - lastWordsAt >= silence ? .stop : .wait }
+        return now - startedAt >= nothingHeard ? .stop : .wait
+    }
+
+    private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// Polls `next` every 0.25 s until the capture is over.
+    private func watch(_ id: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            MainActor.assumeIsolated {
+                let mic = MicHandler.shared
+                guard id == mic.session, mic.completion != nil else { return }
+                switch Self.next(hold: mic.hold, startedAt: mic.startedAt, lastWordsAt: mic.lastWordsAt,
+                                 stoppedAt: mic.stoppedAt, now: Self.now) {
+                case .wait: break
+                case .stop: mic.stop()
+                case .finish: mic.finishWithTranscript()
+                }
+                mic.watch(id)
             }
         }
     }
 
-    private func finish(_ transcript: String?, session: Int) {
-        guard session == sessionID, !didComplete else { return }
-        didComplete = true
-        let cb = completion
+    private func recognized(_ text: String?, isFinal: Bool, error: String?, session id: Int) {
+        guard id == session, completion != nil else { return }
+        if let text, !text.isEmpty, text != transcript {
+            transcript = text
+            lastWordsAt = Self.now
+        }
+        if isFinal {
+            DebugLogger.log("MIC", "final transcript: '\(transcript)'")
+            finishWithTranscript()
+        } else if let error {
+            DebugLogger.log("MIC", "recognition ended (\(error)); partial='\(transcript)'")
+            finishWithTranscript(error: error)
+        }
+    }
+
+    private func finishWithTranscript(error: String? = nil) {
+        let said = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !said.isEmpty { return finish(.heard(said)) }
+        finish(.failed(error.map { "I couldn't hear you (\($0))." } ?? "I didn't catch that. Try again."))
+    }
+
+    /// Tears the capture down, then tells its owner — exactly once.
+    private func finish(_ outcome: Outcome) {
+        guard let done = completion else { return }
         completion = nil
-        stopListening()
-        cb?(transcript)
+        stopAudio()
+        request?.endAudio()
+        task?.cancel()
+        request = nil
+        task = nil
+        if case .failed(let why) = outcome { DebugLogger.log("MIC", "failed: \(why)") }
+        done(outcome)
     }
 
-    func stopListening() {
-        if audioEngine.isRunning {
-            audioEngine.stop()
-            audioEngine.inputNode.removeTap(onBus: 0)
-        }
-        recognitionRequest?.endAudio()
-        recognitionTask?.cancel()
-        recognitionRequest = nil
-        recognitionTask = nil
-    }
-
-    private static func speechAuthName(_ s: SFSpeechRecognizerAuthorizationStatus) -> String {
-        switch s {
-        case .authorized: return "authorized"
-        case .denied: return "denied"
-        case .restricted: return "restricted"
-        case .notDetermined: return "notDetermined"
-        @unknown default: return "unknown"
-        }
+    private func stopAudio() {
+        engine?.stop()
+        engine?.inputNode.removeTap(onBus: 0)
+        engine = nil
     }
 }

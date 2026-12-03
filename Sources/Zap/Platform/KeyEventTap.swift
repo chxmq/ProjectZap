@@ -56,16 +56,11 @@ final class KeyEventTap: @unchecked Sendable {
     private var holdHotkeys: [HoldHotkey] = []
     /// The key currently held down as a push-to-talk hotkey (nil = none).
     private var activeHoldKey: CGKeyCode?
-    /// Modifier-key hold (hold RIGHT ⌘ alone = push-to-talk). Modifier keys
-    /// arrive as flagsChanged, not keyDown/keyUp, so they need their own path.
-    /// Never consumed — consuming modifier events wedges keyboard state.
-    private var modifierHold: (keyCode: CGKeyCode, name: String,
-                               onPress: () -> Void, onRelease: () -> Void)?
-    private var modifierHeldDown = false
-    /// Talk starts only after Right ⌘ is held alone briefly, so ⌘-shortcuts typed with it never open the mic.
-    private var modifierHoldStart: DispatchWorkItem?
-    private var modifierHoldFired = false
-    static let modifierHoldDelay: TimeInterval = 0.35
+    /// Right ⌘ held alone = push-to-talk. Modifier keys arrive as flagsChanged,
+    /// not keyDown/keyUp, so they need their own path. Never consumed —
+    /// consuming modifier events wedges keyboard state.
+    private var commandHold: (onStart: () -> Void, onSubmit: () -> Void, onCancel: () -> Void)?
+    private var commandHoldState = CommandHold()
     /// Bare-Esc handler. Returns true when it actually stopped something (then
     /// the Esc is consumed); false = nothing running, Esc passes through, so
     /// we never steal Esc from other apps.
@@ -103,11 +98,10 @@ final class KeyEventTap: @unchecked Sendable {
     /// can't remember (or press) three-modifier combos.
     static let rightCommandKeyCode: CGKeyCode = 54
 
-    /// Registers a MODIFIER hold (e.g. hold right ⌘ = talk, release = done).
-    /// Only one modifier hold is supported; observe-only (never consumed).
-    func registerModifierHold(keyCode: CGKeyCode, name: String,
-                              onPress: @escaping () -> Void, onRelease: @escaping () -> Void) {
-        modifierHold = (keyCode, name, onPress, onRelease)
+    /// Registers right-⌘ push-to-talk (rules in `CommandHold`). Observe-only.
+    func registerRightCommandHold(onStart: @escaping () -> Void, onSubmit: @escaping () -> Void,
+                                  onCancel: @escaping () -> Void) {
+        commandHold = (onStart, onSubmit, onCancel)
     }
 
     /// Adds a transient observe-only matcher (does NOT consume the event). Returns
@@ -198,40 +192,40 @@ final class KeyEventTap: @unchecked Sendable {
             let isRight = type == .rightMouseDown
                 || (type == .leftMouseDown && event.flags.contains(.maskControl))
             for obs in clickObservers { obs.action(point, isRight) }
+            applyCommandHold(commandHoldState.otherInput())   // ⌘-click
             return Unmanaged.passUnretained(event)
         }
 
         let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
 
-        // Modifier hold (right ⌘ push-to-talk): modifiers fire flagsChanged.
-        // The keycode says WHICH key changed; the command flag says whether it
-        // went down or up. Observe-only — modifier events are never consumed.
+        // Right ⌘ push-to-talk: modifiers fire flagsChanged; the keycode says
+        // WHICH key changed. Observe-only — modifier events are never consumed.
         if type == .flagsChanged {
-            if let hold = modifierHold, keyCode == hold.keyCode {
-                let isDown = event.flags.contains(.maskCommand)
-                if isDown && !modifierHeldDown {
-                    modifierHeldDown = true
-                    modifierHoldFired = false
-                    let start = DispatchWorkItem { [weak self] in
-                        guard let self, self.modifierHeldDown else { return }
-                        self.modifierHoldFired = true
-                        DebugLogger.log("HOTKEY", "modifier hold '\(hold.name)' pressed")
-                        hold.onPress()
+            if keyCode == Self.rightCommandKeyCode {
+                // Device bits say which ⌘ is down (left 0x08, right 0x10): the plain ⌘ flag
+                // stays set while left ⌘ is held, which used to leave the hold stuck "down".
+                let raw = event.flags.rawValue
+                let down = raw & 0x10 != 0 || (event.flags.contains(.maskCommand) && raw & 0x08 == 0)
+                if down {
+                    let others = raw & (CGEventFlags.maskControl.rawValue | CGEventFlags.maskAlternate.rawValue
+                                        | CGEventFlags.maskShift.rawValue | 0x08)
+                    applyCommandHold(commandHoldState.press(at: ProcessInfo.processInfo.systemUptime, alone: others == 0))
+                    // +20 ms so float rounding never lands the tick just short of the threshold.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + CommandHold.threshold + 0.02) { [weak self] in
+                        guard let self else { return }
+                        self.applyCommandHold(self.commandHoldState.tick(at: ProcessInfo.processInfo.systemUptime))
                     }
-                    modifierHoldStart = start
-                    DispatchQueue.main.asyncAfter(deadline: .now() + Self.modifierHoldDelay, execute: start)
-                } else if !isDown && modifierHeldDown {
-                    modifierHeldDown = false
-                    modifierHoldStart?.cancel()
-                    if modifierHoldFired {
-                        DebugLogger.log("HOTKEY", "modifier hold '\(hold.name)' released")
-                        hold.onRelease()
-                    }
-                    modifierHoldFired = false
+                } else {
+                    applyCommandHold(commandHoldState.release())
                 }
+            } else {
+                applyCommandHold(commandHoldState.otherInput())   // ⇧, ⌥, ⌃ or left ⌘ joined: a shortcut
             }
             return Unmanaged.passUnretained(event)
         }
+
+        // Any key while right ⌘ is down makes it a shortcut, not push-to-talk.
+        if type == .keyDown { applyCommandHold(commandHoldState.otherInput()) }
 
         // Bare Esc stops a running guide/agent. The handler reports whether it
         // stopped anything; when nothing was running the Esc passes through.
@@ -258,9 +252,6 @@ final class KeyEventTap: @unchecked Sendable {
         }
 
         guard type == .keyDown else { return Unmanaged.passUnretained(event) }
-
-        // A key pressed while Right ⌘ is down makes it a shortcut, not push-to-talk.
-        if modifierHeldDown, !modifierHoldFired { modifierHoldStart?.cancel() }
 
         let mods = event.flags.rawValue & Self.significantMask
         let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
@@ -294,5 +285,57 @@ final class KeyEventTap: @unchecked Sendable {
             }
         }
         return Unmanaged.passUnretained(event)
+    }
+
+    private func applyCommandHold(_ decision: CommandHold.Decision) {
+        guard decision != .none, let hold = commandHold else { return }
+        DebugLogger.log("HOTKEY", "right ⌘ hold → \(decision)")
+        switch decision {
+        case .start: hold.onStart()
+        case .submit: hold.onSubmit()
+        case .cancel: hold.onCancel()
+        case .none: break
+        }
+    }
+}
+
+/// Right-⌘ push-to-talk, decided from key events alone so it can be tested.
+/// Talking starts only once right ⌘ has been held by itself past `threshold`.
+/// Any other key, click or modifier during the hold means a shortcut (⌘C, ⌘Tab,
+/// ⌘-click…): it never starts talking, and if talking already began it is
+/// cancelled without a word. Releasing after a real hold submits the speech.
+struct CommandHold {
+    enum Decision: Equatable { case none, start, cancel, submit }
+    static let threshold: TimeInterval = 0.35
+
+    private enum Phase: Equatable { case idle, held(since: TimeInterval), shortcut, talking }
+    private var phase = Phase.idle
+
+    /// Right ⌘ went down; `alone` is false when another modifier is already held.
+    mutating func press(at time: TimeInterval, alone: Bool) -> Decision {
+        let wasTalking = phase == .talking   // a second press means the tap missed the release
+        phase = alone ? .held(since: time) : .shortcut
+        return wasTalking ? .cancel : .none
+    }
+
+    /// Timer after a press: starts talking once right ⌘ has been held alone long enough.
+    mutating func tick(at time: TimeInterval) -> Decision {
+        guard case .held(let since) = phase, time - since >= Self.threshold else { return .none }
+        phase = .talking
+        return .start
+    }
+
+    /// Another key, click or modifier.
+    mutating func otherInput() -> Decision {
+        switch phase {
+        case .idle, .shortcut: return .none
+        case .held: phase = .shortcut; return .none
+        case .talking: phase = .shortcut; return .cancel
+        }
+    }
+
+    mutating func release() -> Decision {
+        defer { phase = .idle }
+        return phase == .talking ? .submit : .none
     }
 }

@@ -18,41 +18,45 @@ final class VoiceCommandEngine {
 
     private init() {}
 
-    /// Hold-to-talk START (⌃⌥⌘V held): begin capturing until release.
+    /// Hold-to-talk START (right ⌘ held alone, or ⌃⌥⌘V): capture until release.
     func beginPushToTalk() {
         guard state == .idle else { return }
         state = .listening
-
-        // Don't fight the guide's dot for screen space while listening.
-        OverlayWindowController.shared.hideDot()
-        Speaker.shared.stop()
-        let running = GuidanceEngine.shared.isRunning
-        OverlayWindowController.shared.showBanner(running
-            ? "Listening… hold and speak, release when done"
-            : "Listening… keep holding the right ⌘ key and speak, then let go")
-        DebugLogger.log("VOICE", "push-to-talk begin (guideRunning=\(running))")
-
-        MicHandler.shared.startPushToTalk { [weak self] transcript in
-            DispatchQueue.main.async {
-                Task { @MainActor in await self?.handle(transcript) }
-            }
+        OverlayWindowController.shared.showBanner("Listening…")
+        DebugLogger.log("VOICE", "push-to-talk begin (guideRunning=\(GuidanceEngine.shared.isRunning))")
+        MicHandler.shared.listen(hold: true) { [weak self] outcome in
+            Task { await self?.handle(outcome) }
         }
     }
 
-    /// Hold-to-talk END (⌃⌥⌘V released): finalize and process the transcript.
+    /// Hold-to-talk END (released): finalize and process the transcript.
     func endPushToTalk() {
         guard state == .listening else { return }
-        OverlayWindowController.shared.showBanner("Got it, thinking…", autoDismissAfter: 4)
-        MicHandler.shared.endPushToTalk()
+        OverlayWindowController.shared.showBanner("Got it", autoDismissAfter: 4)
+        MicHandler.shared.stop()
     }
 
-    private func handle(_ transcript: String?) async {
+    /// A key or click during the hold: it was a shortcut, so drop the capture without a word.
+    func cancelPushToTalk() {
         guard state == .listening else { return }
-        let text = (transcript ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else {
+        MicHandler.shared.cancel()
+    }
+
+    private func handle(_ outcome: MicHandler.Outcome) async {
+        guard state == .listening else { return }
+        guard case .heard(let text) = outcome else {
             state = .idle
-            OverlayWindowController.shared.showBanner("I didn't catch that. Hold the right ⌘ key and try again.", autoDismissAfter: 6)
-            DebugLogger.log("VOICE", "empty transcript")
+            var pause: UInt64 = 0
+            if case .failed(let why) = outcome {
+                OverlayWindowController.shared.showBanner(why, autoDismissAfter: 5)
+                pause = 2_000_000_000   // let the line be read before the step comes back
+            } else {
+                OverlayWindowController.shared.hideDot()
+            }
+            guard GuidanceEngine.shared.isRunning else { return }
+            try? await Task.sleep(nanoseconds: pause)
+            // The banner covered the guide's step: bring it back, unless a new hold began meanwhile.
+            if state == .idle { GuidanceEngine.shared.relocate() }
             return
         }
 
