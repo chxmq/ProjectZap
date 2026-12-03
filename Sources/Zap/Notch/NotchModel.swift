@@ -22,23 +22,18 @@ final class NotchModel: ObservableObject {
         }
     }
 
+    /// The answer a guide was started from, and the task it planned, so the finished guide takes its place in History.
+    private var guideOrigin: (entry: UUID, task: String)?
+
     /// A finished guide joins History; a try-first run is graded (no pointing needed means remembered).
     private func recordGuide(_ note: Notification) {
         guard let info = note.userInfo, let task = info["task"] as? String,
               let steps = info["steps"] as? [String], !steps.isEmpty else { return }
-        let tested = (info["fade"] as? String) == GuideFade.tryFirst.rawValue
-        let helped = (info["helped"] as? Bool) ?? true
-        let key = GuideMemory.taskKey(task)
-        if var entry = session.store.entries.first(where: { $0.steps != nil && GuideMemory.taskKey($0.question) == key }) {
-            entry.steps = steps
-            if tested { entry.review(correct: !helped) }
-            session.store.upsert(entry)
-        } else {
-            var entry = HistoryEntry(app: (info["app"] as? String) ?? "", topic: task, question: task, nudge: steps[0])
-            entry.steps = steps
-            entry.solved = true
-            session.store.upsert(entry)
-        }
+        let origin = guideOrigin?.task == task ? guideOrigin?.entry : nil
+        guideOrigin = nil
+        session.store.recordGuide(task: task, app: (info["app"] as? String) ?? "", steps: steps, from: origin,
+                                  tested: (info["fade"] as? String) == GuideFade.tryFirst.rawValue,
+                                  helped: (info["helped"] as? Bool) ?? true)
     }
 
     /// Opens the panel, ready to type.
@@ -51,6 +46,11 @@ final class NotchModel: ObservableObject {
         let line = (raw ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty else { return }
         text = ""
+        // Mid-guide, whatever the learner types or says corrects the guide; it is not a new request.
+        if GuidanceEngine.shared.isRunning {
+            GuidanceEngine.shared.applyVoiceCorrection(line)
+            return
+        }
         page = .home
         switch RequestKind.classify(line) {
         case .task: await guide(line)
@@ -65,10 +65,13 @@ final class NotchModel: ObservableObject {
     }
 
     func guide(_ task: String) async {
+        let answer = session.recordID
         session.reset()
         planning = true
         defer { planning = false }
         await GuideModule.guide(task: task)
+        let engine = GuidanceEngine.shared
+        guideOrigin = answer.flatMap { engine.isRunning ? ($0, engine.currentTask) : nil }
     }
 
     /// Back to the empty field, clearing any answer and its ring on screen.
@@ -91,8 +94,8 @@ final class NotchModel: ObservableObject {
                 self.listening = false
                 let said = (transcript ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 if said.isEmpty { return }
-                // A follow-up while an answer is open continues that thread.
-                if self.session.diagnosis != nil {
+                // A follow-up while an answer is open continues that thread; mid-guide, submit corrects the guide.
+                if !GuidanceEngine.shared.isRunning, self.session.diagnosis != nil {
                     self.session.replyText = said
                     await self.session.sendReply()
                 } else {
@@ -103,7 +106,7 @@ final class NotchModel: ObservableObject {
     }
 
     /// History: questions asked and tasks walked, newest first.
-    var history: [HistoryEntry] { session.store.entries.sorted { $0.date > $1.date } }
+    var history: [HistoryEntry] { HistoryStore.deduped(session.store.entries).sorted { $0.date > $1.date } }
 
     func entry(_ id: UUID) -> HistoryEntry? { session.store.entries.first { $0.id == id } }
 

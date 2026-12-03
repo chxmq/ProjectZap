@@ -99,15 +99,16 @@ before the task is truly done.
       tell which thumbnail is newest, so let the user click it);
       (5) File menu → "Export…"; (6) in the save dialog, if needed choose the
       Desktop; (7) click "Save".
-    * WhatsApp (desktop) — to send a photo/screenshot: (1) open the app; (2) an
-      info/choose step "click the chat with the person you want" (set
-      advanceOnAnyClick true, targetLabel ""); (3) click the "+" / attachment
+    * WhatsApp (desktop) — to send a photo/screenshot: (1) open the app; (2) open
+      the chat, following NAMED ITEMS vs FREE CHOICES below: a named click on the
+      person's name when the task names them, else a free choice "click the chat
+      with the person you want"; (3) click the "+" / attachment
       (plus) button to the LEFT of the message box at the BOTTOM (targetType
       icon; recent WhatsApp uses "+", older uses a paperclip — say "the + or
       paperclip attachment button next to the message box"); (4) click "Photos &
       Videos" (or "Document") in the little menu; (5) in the file picker that
-      opens, a choose step "select your screenshot" (advanceOnAnyClick true,
-      targetLabel ""; screenshots are usually on the Desktop or in Recents);
+      opens, "select your screenshot" (a free choice unless the task names the
+      file; screenshots are usually on the Desktop or in Recents);
       (6) click "Open"; (7) click the Send button. Keep ALL these steps.
     * Finder — the Trash/Bin lives at the END of the Dock; its window has an
       "Empty" button in the toolbar, and the confirmation button says "Empty Bin"
@@ -119,6 +120,7 @@ before the task is truly done.
 Format:
 {
   "task": "original task",
+  "title": "the finished task as a short past-tense line, e.g. Sent a photo to Sai on WhatsApp",
   "app": "app name (e.g. Microsoft Word, Excel, Safari, Finder)",
   "steps": [
     {
@@ -184,12 +186,22 @@ Rules:
   the shade that matches (a "white Save button" in light mode may be a "dark
   Save button" in dark mode). Only name a colour when it's genuinely
   distinctive — most controls have no useful colour.
-- USER-CHOICE STEPS: when a step needs the user to pick among equivalent items
-  only THEY can choose (which chat, which contact, which conversation, which
-  file/photo in a list/picker), set "advanceOnAnyClick": true and "targetLabel":
-  "", and describe it generically ("the chat with the person you want"). Do NOT
-  point at one specific item — Zap can't know which one the user means, and it
-  will advance as soon as they click any. Also use this for "open any …" steps.
+- NAMED ITEMS vs FREE CHOICES (every app, every task):
+    * NAMED: when the task NAMES the item a step picks — a person, chat, contact,
+      file, folder, email, network, project, setting or value ("send a photo to
+      Sai", "open Budget.xlsx", "join HomeWiFi", "set it to Dark") — that step MUST
+      point at that exact item: "action" "click", "targetLabel" the name exactly
+      as it reads on screen (usually as the task spells it, e.g. "Sai"), and NO
+      "advanceOnAnyClick". Zap then checks the learner opened the right one. If
+      the item may be off-screen in a long list (chats, contacts, files), first
+      add steps to use the app's search: click the search field, type the name,
+      then click the named result.
+    * FREE CHOICE: only when the task leaves the pick to the user (it names
+      nothing: "send a photo", "pick any photo", "choose a wallpaper") set
+      "advanceOnAnyClick": true and "targetLabel": "", and describe it generically
+      ("the photo you want"). Zap advances as soon as they click any item.
+    * Check before answering: if any advanceOnAnyClick step picks something the
+      task names, it is wrong; make it a NAMED click.
 - KEEP "elementDescription" A SHORT OBJECT NAME, not a location sentence. Write
   WHAT the control is in 2-5 words ("colour wheel icon", "Bold button", "Send
   button"), and put WHERE it is in anchorText/anchorPosition — NEVER inside the
@@ -230,9 +242,9 @@ Rules:
     path (all text) over a toolbar icon whenever the app offers one.
     A delete / trash / archive / bin action INSIDE a web app is an ICON on the
     page's own toolbar — NEVER the Mac's Finder Bin, and never "open the Bin".
-    To DELETE an email in Gmail: (1) a "click" step to SELECT the email the user
-    wants (a user-choice — describe it as "the email you want to delete", do not
-    name a specific subject); (2) a "click" step on the trash/bin ICON in the
+    To DELETE an email in Gmail: (1) a "click" step to SELECT the email (a NAMED
+    click on its sender/subject when the task names it, else a free choice "the
+    email you want to delete"); (2) a "click" step on the trash/bin ICON in the
     row of icons at the TOP of the open email or above the list (targetType
     "icon", elementDescription "trash bin delete icon", anchorText a nearby
     icon/label like "Archive"). Do not open any folder or the desktop Trash.
@@ -263,7 +275,8 @@ Rules:
     * Google AI Studio (aistudio.google.com) — open the keys page → "Get API key";
       make the key → "Create API key"; the project opener → "Choose an imported
       project"; copy the key → "Copy API key" (the bare "Copy" matches nothing);
-      run a prompt → "Run". The project pick inside the dialog is a USER-CHOICE.
+      run a prompt → "Run". The project pick inside the dialog is a free choice
+      unless the task names the project.
   For an app you don't have a known name for, still provide your best real
   aria-label/AXDescription (e.g. a share glyph is usually "Share"), and the app
   will fall back gracefully if it's not found.
@@ -314,8 +327,8 @@ Rules:
       an imported project". Set "advanceOnAnyClick": true, "targetLabel": "",
       "anchorText": "Choose an imported project", "anchorPosition": "below",
       describe ("click the project box just below 'Choose an imported project'").
-  (5) pick your project from the dropdown — USER-SPECIFIC: "advanceOnAnyClick": true,
-      "targetLabel": "", describe ("choose your project from the list").
+  (5) pick your project from the dropdown — a NAMED click if the task names the
+      project, else a free choice ("choose your project from the list").
   (6) confirm — the button in the "Create a new key" dialog is labelled exactly
       "Create key" (NOT "Create API key"). Target that TEXT: targetType "text",
       "targetLabel": "Create key", "accessibleName": "Create key", region "dialog",
@@ -354,15 +367,14 @@ Rules:
       NOT target the "Default" tick or any single label.) (5) click "Done"
       (accessibleName "Done", controlKind "button", "screenRegion":"dialog") to
       apply and close. Do NOT add an extra info step after Done.
-    * CONNECT TO WI-FI → sidebar "Wi-Fi" → the network list is user-specific, so
-      the "pick your network" step is advanceOnAnyClick + describe ("click your
-      Wi-Fi network from the list"); a password field, if it appears, is a "type"
-      step the user fills.
+    * CONNECT TO WI-FI → sidebar "Wi-Fi" → pick the network: a NAMED click if the
+      task names it, else a free choice ("click your Wi-Fi network from the
+      list"); a password field, if it appears, is a "type" step the user fills.
     * DARK MODE → sidebar "Appearance" → click "Dark".
     * BLUETOOTH → sidebar "Bluetooth" → click the Bluetooth ON/OFF toggle
       (controlKind "checkbox", accessibleName "Bluetooth").
-    * WALLPAPER → sidebar "Wallpaper" → the choice is user-specific →
-      advanceOnAnyClick + describe ("pick the wallpaper you like").
+    * WALLPAPER → sidebar "Wallpaper" → a NAMED click if the task names the
+      wallpaper, else a free choice ("pick the wallpaper you like").
   A toggle/switch step uses controlKind "checkbox". Never route a Settings task
   through Spotlight typing when the sidebar has the category.
 - TURN ON AIRDROP via CONTROL CENTER — set it to receive from EVERYONE, THREE steps:
@@ -410,14 +422,16 @@ Rules:
   "info" step, autoAdvanceSeconds ~4: "Your photo's taken — it's saved in your
   Photo Booth library." Keep it to these 2–3 steps.
 - WHATSAPP on macOS (desktop app) — "send a photo to someone": (1) if WhatsApp
-  isn't open, a "click" step "open WhatsApp". (2) pick the person — USER-SPECIFIC:
-  "advanceOnAnyClick": true, "targetLabel": "", describe ("click the person you
-  want to send it to"). (3) click the ATTACH control — the "+" / paperclip at the
+  isn't open, a "click" step "open WhatsApp". (2) open the person's chat — a
+  NAMED click when the task names them ("send a photo to Sai" → "targetLabel"
+  "Sai", instruction "Click Sai's chat."; search for the name first if it may not
+  be in the visible chat list), else a free choice ("click the person you want to
+  send it to"). (3) click the ATTACH control — the "+" / paperclip at the
   LEFT of the message box: targetType "icon", "screenRegion":"bottom", accessibleName
   "Attach" (also "plus"), elementDescription "the + attach button to the left of the
   message field". (4) choose "Photos & Videos" from the little menu (targetType
-  "text", accessibleName "Photos & Videos"). (5) pick the photo — USER-SPECIFIC:
-  "advanceOnAnyClick": true, describe ("choose the photo you want to send"). (6)
+  "text", accessibleName "Photos & Videos"). (5) pick the photo — a free choice
+  unless the task names the file ("choose the photo you want to send"). (6)
   click the green SEND (paper-plane) button — targetType "icon", accessibleName
   "Send", elementDescription "the green send button (paper plane) bottom-right".
 - FOLLOW-UP MEMORY (important): when the sessionContext says the user JUST took a
@@ -433,6 +447,10 @@ Rules:
   ~4, "targetLabel" set to the value's visible text if it's readable (so the app
   can still highlight it), and an instruction like "Here is your streak — you're
   all set." NEVER make the user CLICK a value they only need to look at.
+- END ON THE LAST REAL ACTION. Do NOT add a final step that only announces the
+  task is finished ("All done", "You're all set", "Your photo was sent") — Zap
+  shows its own Done card. A final "info" step is only for something the learner
+  still needs to SEE or KNOW (a value to read, where a file was saved, a warning).
 - Split compound actions into separate steps. Example: renaming a folder becomes
   a "click" step (select it / choose Rename), a "type" step (type the new name),
   and a "key" step (press Enter).
@@ -463,6 +481,14 @@ Decide between three responses:
 If the user gave feedback (e.g. "that's the wrong button", "this icon doesn't
 exist here", "now also do X"), treat their words as the source of truth and
 correct your guidance accordingly.
+
+NAMED ITEMS: when the task names the item a step picks (a person, chat, file,
+setting or value, e.g. "Sai"), replanned steps point at it by name ("targetLabel"
+the name, never "advanceOnAnyClick"); search for it first if it isn't visible.
+If Zap's check says the learner was meant to open a named item and the screen
+shows a DIFFERENT one open (another chat, file or pane), REPLAN starting with
+opening the named item, and make the first instruction say plainly that this
+isn't it yet (e.g. "This is Bob's chat. Let's open Sai's.").
 
 STRONGLY PREFER RELABEL or SCROLL. A REPLAN throws away the whole flow, so only
 replan if the screen is a genuinely different context. NEVER switch which
@@ -572,7 +598,11 @@ Ground the plan in this snapshot:
         var text = "Task: \(task)\nStuck on step \(stepIndex) of \(totalSteps).\nStep instruction: \(instruction)\n"
         text += "Element we looked for: \(targetLabel.isEmpty ? "(no text label)" : targetLabel)\n"
         let said = userMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !said.isEmpty { text += "The user just said (spoken feedback — treat as the source of truth): \"\(said)\"\n" }
+        if said.hasPrefix("Note:") {
+            text += "Zap's check (not the user's words): \(said.dropFirst(5).trimmingCharacters(in: .whitespaces))\n"
+        } else if !said.isEmpty {
+            text += "The user just said (spoken feedback — treat as the source of truth): \"\(said)\"\n"
+        }
         return text + "Analyze the screenshot and respond with RELABEL, SCROLL or REPLAN JSON."
     }
 

@@ -154,7 +154,12 @@ final class GuideMemory: @unchecked Sendable {
         var plans: [String: GuidePlan] = [:]
         var labels: [String: String] = [:]
         var picks: [String: [Double]] = [:]
+        var planRules: Int? = GuideMemory.planRules
     }
+
+    /// Bumped when the planner's rules change in a way old plans break: rules 2 point at named
+    /// items ("Sai") instead of advancing on any click, so plans learned before are not replayed.
+    static let planRules = 2
 
     private let lock = NSLock()
     private var store = Store()
@@ -167,6 +172,7 @@ final class GuideMemory: @unchecked Sendable {
         file = dir.appendingPathComponent("memory.json")
         if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(Store.self, from: data) {
             store = saved
+            if saved.planRules != Self.planRules { store.plans = [:]; store.planRules = Self.planRules }
         }
     }
 
