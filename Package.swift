@@ -7,10 +7,13 @@ let package = Package(
     products: [
         .executable(name: "Zap", targets: ["Zap"]),
     ],
+    dependencies: [
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.5"),
+    ],
     targets: [
         .executableTarget(
             name: "Zap",
-            dependencies: [],
+            dependencies: [.product(name: "FluidAudio", package: "FluidAudio")],
             path: "Sources/Zap",
             exclude: ["Resources"],
             linkerSettings: [

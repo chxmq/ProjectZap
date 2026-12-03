@@ -30,6 +30,7 @@ final class AnswerSession: ObservableObject {
         generation += 1
         overlay.hide()
         voice.stopSpeaking(at: .immediate)
+        Speaker.shared.stop()
         phase = .ready
         question = ""
         diagnosis = nil; status = nil; ringed = false
@@ -169,7 +170,14 @@ final class AnswerSession: ObservableObject {
     func say(_ text: String, then instruction: String? = nil) {
         guard speak else { return }
         voice.stopSpeaking(at: .immediate)
-        utter(text, language: Self.speechLanguage(for: text))
+        Speaker.shared.stop()
+        let language = Self.speechLanguage(for: text)
+        // With Kokoro picked, English replies go through Speaker; Hindi or Kannada keep the Apple voices below.
+        if OverlayPreferences.useKokoro(), language.hasPrefix("en") {
+            Speaker.shared.speak([text, instruction].compactMap { $0 }.joined(separator: " "), language: language)
+            return
+        }
+        utter(text, language: language)
         // Instructions are English, so they get the English voice even after a Hindi or Kannada reply.
         if let instruction { utter(instruction, language: "en-IN") }
     }
