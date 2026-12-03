@@ -153,6 +153,16 @@ assets/             brand artwork
 ## Technologies
 Swift, SwiftUI, AppKit, ScreenCaptureKit, Vision, Accessibility API, Speech, AVFoundation, Google Gemini API. No third-party Swift packages.
 
+Gemini models (December 2026), one place to change them: `Sources/Zap/Platform/GeminiClient.swift`.
+
+| Job | Model | Fallback |
+|---|---|---|
+| Answer about the screen | `gemini-4-hydrogen` | `gemini-3.5-flash-lite` |
+| Plan a task | `gemini-4-hydrogen` | `gemini-3.5-flash-lite` |
+| Find a control on screen | `gemini-4-hydrogen` (ultra-high image resolution) | `gemini-3.5-flash-lite` |
+| Recover when a step is lost | `gemini-4-hydrogen` | `gemini-3.8-flash` |
+| Pick between look-alike controls | `gemini-3.5-flash-lite` | — |
+
 ## Team
 - Yash Saraogi ([@chxmq](https://github.com/chxmq))
 - Tallam Sri Sai Subramanyam ([@tallamSai](https://github.com/tallamSai))

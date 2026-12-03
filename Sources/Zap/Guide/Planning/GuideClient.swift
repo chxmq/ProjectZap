@@ -8,8 +8,6 @@ final class GuideClient {
 
     private let session: URLSession
     private let memory = GuideMemory()
-    /// The stronger model first: planning and pointing are where mistakes cost most.
-    static let models = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
 
     private init(session: URLSession = .shared) {
         self.session = session
@@ -26,10 +24,10 @@ final class GuideClient {
             DebugLogger.log("PLAN", "remembered plan for '\(task)' — no AI call")
             return remembered
         }
-        let text = try await gemini(system: GuidePrompts.desktopSystem,
+        let text = try await gemini(.plan, system: GuidePrompts.desktopSystem,
                                     prompt: GuidePrompts.planUser(task: task, screenContext: screenContext,
                                                                   sessionContext: sessionContext, userContext: ""),
-                                    json: true, maxTokens: 5000, temperature: 0.3, thinkingBudget: 2048, timeout: 90)
+                                    json: true)
         let data = Data(PlanParser.stripMarkdownFences(text).utf8)
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let clarify = obj["clarify"] as? [String: Any],
@@ -48,11 +46,11 @@ final class GuideClient {
     func recover(screenshotBase64: String, imageWidth: Int, imageHeight: Int, task: String,
                  stepIndex: Int, totalSteps: Int, instruction: String, targetLabel: String,
                  userMessage: String = "") async throws -> RecoverResult {
-        let text = try await gemini(system: GuidePrompts.recoverySystem,
+        let text = try await gemini(.recover, system: GuidePrompts.recoverySystem,
                                     prompt: GuidePrompts.recoveryUser(task: task, stepIndex: stepIndex, totalSteps: totalSteps,
                                                                       instruction: instruction, targetLabel: targetLabel,
                                                                       userMessage: userMessage),
-                                    imageBase64: screenshotBase64, json: true, maxTokens: 1800, temperature: 0.2)
+                                    imageBase64: screenshotBase64, json: true)
         return PlanParser.parseRecover(from: Data(PlanParser.stripMarkdownFences(text).utf8))
     }
 
@@ -62,11 +60,10 @@ final class GuideClient {
     /// containing group and a spoken hint for when the exact box is not trustworthy.
     func visionBox(imageBase64: String, targetLabel: String, stepInstruction: String,
                     ocrContext: String = "") async throws -> VisionBoxResponse {
-        let text = try await gemini(system: nil,
+        let text = try await gemini(.ground, system: nil,
                                     prompt: GuidePrompts.detection(targetLabel: targetLabel, stepInstruction: stepInstruction,
                                                                    ocrContext: String(ocrContext.prefix(1200))),
-                                    imageBase64: imageBase64, json: false, maxTokens: 2000,
-                                    temperature: 0, thinkingBudget: 1024, timeout: 35)
+                                    imageBase64: imageBase64, json: false)
         return Self.parseDetection(text, targetLabel: targetLabel)
     }
 
@@ -101,10 +98,9 @@ final class GuideClient {
 
     /// Set-of-mark choice: which numbered badge on the screenshot is the target (0 = none).
     func pickElement(imageBase64: String, target: String, stepInstruction: String, count: Int) async -> Int {
-        guard count > 0, let text = try? await gemini(system: nil,
+        guard count > 0, let text = try? await gemini(.pick, system: nil,
                                                        prompt: GuidePrompts.pick(target: target, stepInstruction: stepInstruction, count: count),
-                                                       imageBase64: imageBase64, json: false, maxTokens: 300, temperature: 0,
-                                                       thinkingBudget: 256, timeout: 30),
+                                                       imageBase64: imageBase64, json: false),
               let match = text.range(of: #"-?\d+"#, options: .regularExpression),
               let id = Int(text[match]), (1...min(40, count)).contains(id) else { return 0 }
         return id
@@ -132,64 +128,16 @@ final class GuideClient {
 
     // MARK: - Gemini
 
-    private func gemini(system: String?, prompt: String, imageBase64: String? = nil, json: Bool,
-                        maxTokens: Int, temperature: Double, thinkingBudget: Int? = nil,
-                        timeout: TimeInterval = 30) async throws -> String {
-        let key = AppSettings.normalizeSingleLineSecret(await AppSettings.shared.snapshot().apiKey(for: .gemini) ?? "")
-        guard !key.isEmpty else { throw APIError.serverMessage("Add your Gemini API key in Settings → AI Provider.") }
-        var parts: [[String: Any]] = [["text": prompt]]
-        if let imageBase64 {
-            // PNG base64 starts with "iVBOR"; everything else the engine sends is JPEG.
-            let mime = imageBase64.hasPrefix("iVBOR") ? "image/png" : "image/jpeg"
-            parts.append(["inlineData": ["mimeType": mime, "data": imageBase64]])
+    /// One guide call through the shared Gemini client, with the job's own models.
+    private func gemini(_ job: GeminiJob, system: String?, prompt: String, imageBase64: String? = nil,
+                        json: Bool) async throws -> String {
+        // PNG base64 starts with "iVBOR"; everything else the engine sends is JPEG.
+        let images = imageBase64.map { [GeminiRequest.Image(base64: $0, mimeType: $0.hasPrefix("iVBOR") ? "image/png" : "image/jpeg")] } ?? []
+        do {
+            return try await GeminiClient.generate(GeminiRequest(system: system, prompt: prompt, images: images, json: json), job: job)
+        } catch let error as ZapError {
+            throw APIError.serverMessage(error.errorDescription ?? "Gemini returned an error.")
         }
-        var config: [String: Any] = ["temperature": temperature, "maxOutputTokens": maxTokens]
-        if json { config["responseMimeType"] = "application/json" }
-        var body: [String: Any] = ["contents": [["role": "user", "parts": parts]], "generationConfig": config]
-        if let system { body["systemInstruction"] = ["parts": [["text": system]]] }
-
-        var lastError: Error = APIError.serverError
-        for model in Self.models {
-            for withThinking in thinkingBudget == nil ? [false] : [true, false] {
-                var attempt = body
-                if withThinking, let thinkingBudget {
-                    var cfg = config
-                    cfg["thinkingConfig"] = ["thinkingBudget": thinkingBudget]
-                    attempt["generationConfig"] = cfg
-                }
-                var request = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent")!)
-                request.httpMethod = "POST"
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
-                request.timeoutInterval = timeout
-                request.httpBody = try JSONSerialization.data(withJSONObject: attempt)
-                do {
-                    let (data, response) = try await session.data(for: request)
-                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    if status == 400, withThinking, String(decoding: data, as: UTF8.self).localizedCaseInsensitiveContains("thinking") {
-                        continue // this model rejects a thinking budget: ask again without it
-                    }
-                    guard (200..<300).contains(status) else {
-                        lastError = APIError.serverMessage(LLMErrorParsing.friendlyMessage(from: data, status: status))
-                        if status == 401 || status == 403 { throw lastError } // a bad key fails on every model
-                        break
-                    }
-                    let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-                    let content = (root?["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any]
-                    let text = ((content?["parts"] as? [[String: Any]]) ?? [])
-                        .filter { ($0["thought"] as? Bool) != true }
-                        .compactMap { $0["text"] as? String }.joined()
-                    if !text.isEmpty { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    break
-                } catch let error as APIError {
-                    throw error
-                } catch {
-                    lastError = error
-                    break
-                }
-            }
-        }
-        throw lastError
     }
 }
 

@@ -73,7 +73,7 @@ final class VisionFallback {
 
         // Gemini returns normalised coordinates, so compression ratio is irrelevant.
         // Downscale only to keep the upload payload small/fast.
-        guard let (base64, sentSize) = ScreenCapturer.compressedJPEGBase64(sendImage, maxWidth: 1280) else {
+        guard let (base64, sentSize) = ScreenCapturer.compressedJPEGBase64(sendImage, maxWidth: 2048) else {
             return nil
         }
         DebugLogger.log("GEMINI", "sending image \(Int(sentSize.width))x\(Int(sentSize.height)) (orig \(image.width)x\(image.height)) screen=\(Int(screen.frame.width))x\(Int(screen.frame.height)) scale=\(screen.backingScaleFactor) target='\(targetLabel)'\(cropRect != nil ? " [web-cropped]" : "")")

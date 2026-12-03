@@ -25,8 +25,6 @@ struct Turn: Identifiable, Equatable {
 
 /// Gemini calls for the tutor: a first hint, then a chat that withholds the answer until asked.
 struct AnswerTutor {
-    static let models = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
-
     private static let system = """
     You are a patient tutor who helps someone learn anything: any school or college subject, code, languages, \
     diagrams, articles, videos, or how to use an app. You are looking at their screen. You are given the screenshot and a numbered list of \
@@ -58,14 +56,14 @@ struct AnswerTutor {
         \(knownTopics.isEmpty ? "." : "; only if it is exactly the same specific concept as one of these earlier topics, copy that one: \(knownTopics.joined(separator: "; ")).")
         """
         let schema: [String: Any] = [
-            "type": "OBJECT",
+            "type": "object",
             "properties": [
-                "item_ids": ["type": "ARRAY", "items": ["type": "INTEGER"]],
-                "confidence": ["type": "NUMBER"],
-                "topic": ["type": "STRING"],
-                "question": ["type": "STRING"],
-                "nudge": ["type": "STRING"],
-                "direct": ["type": "BOOLEAN"],
+                "item_ids": ["type": "array", "items": ["type": "integer"]],
+                "confidence": ["type": "number"],
+                "topic": ["type": "string"],
+                "question": ["type": "string"],
+                "nudge": ["type": "string"],
+                "direct": ["type": "boolean"],
             ],
             "required": ["item_ids", "confidence", "topic", "question", "nudge", "direct"],
         ]
@@ -78,12 +76,12 @@ struct AnswerTutor {
     func reply(to message: String, diagnosis: ScreenAnswer, thread: [Turn], snapshot: ScreenSnapshot) async throws -> FollowUpReply {
         let prompt = Self.replyPrompt(message, diagnosis: diagnosis, thread: thread, items: snapshot.items)
         let schema: [String: Any] = [
-            "type": "OBJECT",
+            "type": "object",
             "properties": [
-                "reply": ["type": "STRING"],
-                "solved": ["type": "BOOLEAN"],
-                "gave_answer": ["type": "BOOLEAN"],
-                "item_ids": ["type": "ARRAY", "items": ["type": "INTEGER"]],
+                "reply": ["type": "string"],
+                "solved": ["type": "boolean"],
+                "gave_answer": ["type": "boolean"],
+                "item_ids": ["type": "array", "items": ["type": "integer"]],
             ],
             "required": ["reply", "solved", "gave_answer", "item_ids"],
         ]
@@ -131,46 +129,14 @@ struct AnswerTutor {
     }
 
     private func send(prompt: String, schema: [String: Any], image: CGImage) async throws -> String {
-        let key = AppSettings.normalizeSingleLineSecret(await AppSettings.shared.snapshot().apiKey(for: .gemini) ?? "")
-        guard !key.isEmpty else { throw ZapError("Add your Gemini API key in Settings.") }
         let nsImage = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
-        // 1600 px keeps text legible while staying light on slow venue internet.
+        // 1600 px keeps text legible while staying light on a slow connection.
         guard let jpeg = await LLMImageEncoding.jpegData(from: nsImage, maxDimension: 1600) else {
             throw ZapError("Could not encode the screenshot.")
         }
-        let parts: [[String: Any]] = [["text": prompt], ["inlineData": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]]]
-        let config: [String: Any] = ["maxOutputTokens": 4096, "responseMimeType": "application/json", "responseSchema": schema]
-        let body = try JSONSerialization.data(withJSONObject: [
-            "systemInstruction": ["parts": [["text": Self.system]]],
-            "contents": [["role": "user", "parts": parts]],
-            "generationConfig": config,
-        ])
-
-        var lastError: Error = ZapError("No reply from Gemini.")
-        for model in Self.models {
-            var request = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent")!)
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
-            request.httpBody = body
-            request.timeoutInterval = 30
-            do {
-                let (data, response) = try await URLSession.shared.data(for: request)
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                guard (200 ..< 300).contains(status) else {
-                    lastError = ZapError(LLMErrorParsing.friendlyMessage(from: data, status: status))
-                    // A bad key fails the same way on every model.
-                    if status == 401 || status == 403 { break }
-                    continue
-                }
-                let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-                let content = (root?["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any]
-                let text = ((content?["parts"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined()
-                if !text.isEmpty { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
-            } catch {
-                lastError = error
-            }
-        }
-        throw lastError
+        let request = GeminiRequest(system: Self.system, prompt: prompt,
+                                    images: [.init(base64: jpeg.base64EncodedString(), mimeType: "image/jpeg")],
+                                    schema: schema)
+        return try await GeminiClient.generate(request, job: .answer)
     }
 }
