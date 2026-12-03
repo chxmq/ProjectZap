@@ -2,7 +2,7 @@
 
 def average(marks):
     total = 0
-    for i in range(0, len(marks)):
+    for i in range(0, len(marks) + 1):
         total = total + marks[i]
     return total / len(marks)
 

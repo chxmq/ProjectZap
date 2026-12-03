@@ -1,69 +1,136 @@
-# Project ZAP
+# Zap
 
-Show your AI what's on screen and what you said.
+A macOS assistant that lives in the notch. Ask about your screen, or say what you want to do.
 
 **Team Snack Overflow** · Code Rush 24-hour hackathon, IGNITRON 2K26, GM University · Domain: AI for Education & Smart Learning
 
-> Status: in development. The learning flow is written; full end-to-end testing is still pending.
-
-## Carried over vs built at Code Rush
-- **Carried over from our earlier ZAP app:** screen and audio capture, AI providers, the HUD, Ask, Live, Capture, history and settings, with its enterprise module removed and its folders regrouped. It arrived in commit `ac5d0f2` together with the first version of the learning flow.
-- **Carried over from our earlier Waylo project** ([waylo-1/waylo-agent-client](https://github.com/waylo-1/waylo-agent-client), macOS client): the on-screen guide engine in `Sources/Zap/Guide/` (planning, the accessibility, OCR and vision target finder, click detection, the overlay, voice, and the notch panel).
-- **Built at Code Rush:**
-  - the learning flow (`Core/Study/`, `UI/Study/`, tests, demo);
-  - Waylo's backend replaced by direct Gemini calls with its prompts (`Guide/ai/WayloAPIClient.swift`, `WayloPrompts.swift`) and memories kept on this Mac;
-  - guidance that backs off as you learn a task (`Guide/guidance/LearnerProgress.swift`);
-  - finished guides graded into spaced revision;
-  - the engine wired into the HUD, menu and hotkeys.
+> Status: hackathon build, in development. Full end-to-end testing across many apps is still pending.
 
 ## Problem
-A learner stuck on anything on screen (an error, a sum, a diagram, a new app) has to retype or screenshot it before an AI tool can help, and often just gets the answer.
+Someone stuck on something on screen (an error, a sum, a new app) has to retype or screenshot it before an AI tool can help. The tool then describes the fix in a chat instead of showing where it is.
 
-## Goal
-Press a hotkey, say the doubt on any subject, see the relevant text highlighted on screen when there is some, get hints before answers, and revisit it later.
+## What Zap does
+Zap has one field, in a panel that drops from the notch. You type or say one line. Zap decides locally whether it is a question or a task; an unclear line is treated as a question.
 
-**Learn a task in any Mac app** (⌘⇧G, the HUD's Guide link, hold the right ⌘ key and speak, or the Study panel's "Learn a task"):
-1. Zap plans the task against what is on screen. It boxes the control to use next, says the step aloud, and moves on when you click it or press the key.
-2. If a control can't be found, it scrolls with you, asks Gemini to relabel or replan from a screenshot, or highlights the area and describes where to look.
-3. **It helps less as you learn:**
-   - runs 1–2: full spoken steps and the box;
-   - runs 3–4: a short cue;
-   - run 5 on: you try first, and the box appears only if you wait.
-4. Finished tasks join the 1 → 3 → 7 day revision. "Practise it on screen" reruns one in try-first mode, and finishing without help counts as remembered.
+### Ask about your screen
+1. Zap takes a screenshot and reads the text and controls on screen.
+2. Google Gemini answers. For a how-to or a factual question it answers directly. For an exercise or a mistake it gives a hint, not the answer.
+3. Zap rings the relevant text on your real screen. If it is not confident, it says there is nothing to point at instead of guessing.
+4. Follow-ups, typed or spoken, continue the same thread.
 
-Targets come from the app's accessibility tree and on-device OCR first, scored against the step's label. Gemini's box is used only above a confidence floor; otherwise Zap highlights the containing area and describes it.
+### Learn a task
+1. Zap plans the task against what is on screen. A plan it has learned before is reused without a new AI call.
+2. It rings the control to use next, shows the step beside it and says it aloud.
+3. It moves on when you click that control. Zap never clicks for you.
+4. Targets come from the app's accessibility tree and on-device OCR first. Gemini's box is used only above a confidence floor; otherwise Zap highlights the area and describes where to look.
+5. If a control cannot be found, Zap asks Gemini to relabel or replan from a fresh screenshot.
 
-Hotkeys: ⌘⇧; HUD · ⌘⇧A Ask · ⌘⇧L Live · ⌘⇧C Capture · ⌘⇧G Guide · ⌘⇧Space Study · hold right ⌘ to say a task · Esc stops a guide.
+While a guide runs, the notch shows "Step N of M".
 
-## Setup (macOS 14+, Xcode)
+**It helps less as you learn a task:**
+- runs 1–2: full spoken steps and the ring;
+- runs 3–4: a short cue;
+- run 5 on: you try first, and Zap points only if you wait.
+
+Turn this off with **Help less as I learn** in Settings → Overlay.
+
+### History
+History lists the questions you asked and the tasks Zap walked you through, newest first. Open an answer again, or rerun a task.
+
+## Ways in
+- Click the notch (on a Mac without one, the top-centre strip of the screen).
+- Click the bolt in the menu bar: Open Zap, History, Settings, Quit.
+- Click Zap in the Dock.
+- Use a hotkey. Defaults, all rebindable in Settings → Hotkeys:
+
+| Action | Default |
+|---|---|
+| Open Zap | ⌘⇧Space |
+| Show or Hide Zap | ⌘⇧; |
+| Speak to Zap | ⌘⇧L |
+| Next Guide Step (opens Zap when no guide runs) | ⌘⇧G |
+| Open History | ⌘⇧Y |
+
+Fixed keys:
+- Hold the right ⌘ key (or ⌃⌥⌘V) and speak a question or a task. During a guide, speech is taken as a correction.
+- Esc stops a running guide.
+- ⌃⌥⌘N after clicking away from the ring: confirms that click as the right target and moves on. Without such a click, Zap looks for the target again.
+
+## Settings
+- **AI Provider**: choose a provider and store its key and model. Cards exist for OpenAI, Anthropic, Google Gemini, Groq, Ollama and a custom local server.
+- **Overlay**: speak answers and steps aloud, show the step beside the ring, help less as I learn.
+- **History**: reopen, delete or clear saved questions and tasks.
+- **Hotkeys**: rebind each action.
+- **Privacy**: what Zap sends and where.
+
+Note: answers and guides currently call **Google Gemini only**, with the Gemini key from this tab. Keys saved for other providers are stored but not used yet.
+
+## Requirements
+- macOS 14 or later
+- Xcode or the Swift toolchain (Swift 5.10 or later)
+- A Google Gemini API key
+- Permissions: Screen Recording and Accessibility; Microphone and Speech Recognition to speak to Zap
+
+## Setup
 ```bash
-./scripts/setup-signing.sh   # once, keeps permissions across rebuilds
-./scripts/build-app.sh
+./scripts/setup-signing.sh   # once: a local signing identity, so macOS keeps permissions across rebuilds
+./scripts/build-app.sh       # debug build; pass "release" for a release build
 open build/Zap.app
 ```
-Add your own Google Gemini API key in Settings. Debug builds (the default) store it unencrypted in a private file under `~/Library/Application Support/ZapDevKeys`; release builds use the Keychain. Screenshots and spoken doubts are sent to Google Gemini.
+1. Open Settings from the menu bar bolt, go to **AI Provider**, pick Google Gemini and paste your key.
+2. Grant Screen Recording and Accessibility when asked. If one is missing, the panel shows an **Allow** button that walks you through it.
+3. Grant Microphone and Speech Recognition if you want to speak.
 
-## Project layout
+Run the unit tests with:
+```bash
+swift test
+```
+
+## Privacy
+- When you ask or start a guide, a screenshot, the text and controls on screen, and your words go to Google Gemini with your own key. Google's privacy policy applies.
+- Speech is turned into text by Apple Speech, which may use Apple's servers.
+- History stays on this Mac in `~/Library/Application Support/ZapStudy/`.
+- What the guide learns (plans, labels, clicks, icons, recent sessions) stays on this Mac in `~/Library/Application Support/ZapGuide/`. Run counts are kept in the app's preferences.
+- API key: debug builds (the default) store it **unencrypted** in a private file, `~/Library/Application Support/ZapDevKeys/keys.json` (owner-only permissions). Release builds store it in the Keychain.
+- Zap runs no server of its own and has no analytics.
+
+## Project structure
 ```
 Sources/Zap/
-  App/                 app entry point and coordinator
-  Core/Study/          learning flow: capture, tutor, doubt log
-  Guide/               on-screen guide engine (from Waylo): plan, find, point, verify, back off
-  Core/Capture/        screen, audio and hotkeys
-  Core/Intelligence/   AI providers, screen reading, voice, guide, automation
-  Core/Pipeline/       context bundle
-  Core/Persistence/    settings, history, Keychain
-  Core/Notifications/  system notifications
-  UI/Study/            study panel, highlight, revision
-  UI/                  chat, guide, floating panels, capture, settings, onboarding, theme
-Tests/ZapTests/        unit tests
-scripts/               build, signing and icon scripts
-assets/                brand artwork
-demo/                  sample exercise with a bug
+  App/              entry point, app delegate, menu bar bolt, settings window
+  Notch/            the notch pill and panel; routes a line to Answer or Guide
+  Answer/           questions about the screen: capture, Gemini tutor, ring, history
+  Guide/            on-screen guide engine (from Waylo)
+    Engine/         guide state machine, plan parsing, run counts and back-off
+    Planning/       Gemini planner, recovery and grounding; on-device memory
+    Targeting/      finds the control: accessibility tree, OCR, vision, learned picks
+    Overlay/        the ring, banner and step label drawn over the screen
+    Voice/          push-to-talk, spoken steps, languages
+    Onboarding/     permission walkthrough
+  Platform/         settings store, hotkeys, key tap, key storage, OCR, permissions
+  Settings/         the Settings window and its tabs
+  Theme/            colours and shared components
+  Resources/        entitlements and app icon
+Tests/ZapTests/     unit tests: answers, guide, hotkeys, notch rendering
+scripts/            build, signing and icon scripts
+assets/             brand artwork
+demo/               a short Python exercise with an off-by-one bug, to try Zap on
 ```
 
+## Carried over vs built at Code Rush
+- **Carried over from our earlier ZAP macOS app:** the app base: screen capture, settings and theme. It arrived in commit `ac5d0f2`.
+- **Carried over from our earlier Waylo project** ([waylo-1/waylo-agent-client](https://github.com/waylo-1/waylo-agent-client), macOS client): the on-screen guide engine in `Sources/Zap/Guide/` (planning, the accessibility, OCR and vision target finder, click detection, the overlay and voice), and the notch panel window it came with.
+- **Built at Code Rush:**
+  - the answer flow (`Answer/`);
+  - the single notch interface (`Notch/`): one field for questions and tasks;
+  - Waylo's backend replaced by direct Gemini calls with Waylo's prompts (`Guide/Planning/`), and its memories kept on this Mac;
+  - guidance that backs off as you learn a task (`Guide/Engine/LearnerProgress.swift`);
+  - History of questions and tasks;
+  - the wiring: menu bar, Dock, hotkeys, push-to-talk and settings;
+  - the tests and the demo.
+
 ## Technologies
-Swift, SwiftUI, AppKit, ScreenCaptureKit, Vision, Accessibility API, Speech, Gemini API.
+Swift, SwiftUI, AppKit, ScreenCaptureKit, Vision, Accessibility API, Speech, AVFoundation, Google Gemini API. No third-party Swift packages.
 
 ## Team
 - Yash Saraogi ([@chxmq](https://github.com/chxmq))

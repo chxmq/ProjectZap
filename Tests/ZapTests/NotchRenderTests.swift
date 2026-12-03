@@ -12,30 +12,30 @@ final class NotchRenderTests: XCTestCase {
         }
         let expansion = NotchExpansion()
         expansion.expanded = true
-        let zap = ZapNotch.shared
+        let notch = NotchModel.shared
         let engine = GuidanceEngine.shared
 
-        zap.page = .home
-        try render(ZapNotchView(expansion: expansion), to: "\(dir)/home.png")
+        notch.page = .home
+        try render(NotchView(expansion: expansion), to: "\(dir)/home.png")
 
-        zap.page = .history
-        try render(ZapNotchView(expansion: expansion), to: "\(dir)/history.png")
-        zap.page = .home
+        notch.page = .history
+        try render(NotchView(expansion: expansion), to: "\(dir)/history.png")
+        notch.page = .home
 
-        zap.study.diagnosis = Diagnosis(item_ids: [3], confidence: 0.9, topic: "list index out of range",
+        notch.session.diagnosis = ScreenAnswer(item_ids: [3], confidence: 0.9, topic: "list index out of range",
                                         question: "What does this error mean?",
                                         nudge: "The loop runs one step too far. range(len(marks) + 1) also asks for marks[3], and a list of three marks only has positions 0, 1 and 2.",
                                         direct: false)
-        try render(ZapNotchView(expansion: expansion), to: "\(dir)/answer.png")
-        zap.study.reset()
+        try render(NotchView(expansion: expansion), to: "\(dir)/answer.png")
+        notch.session.reset()
 
         engine.isRunning = true
         engine.stepCount = 7
         engine.currentStepIndex = 2
         engine.currentInstruction = "Click File in the menu bar"
-        try render(ZapNotchView(expansion: expansion), to: "\(dir)/guide.png")
+        try render(NotchView(expansion: expansion), to: "\(dir)/guide.png")
         expansion.expanded = false
-        try render(ZapNotchView(expansion: expansion), to: "\(dir)/pill.png")
+        try render(NotchView(expansion: expansion), to: "\(dir)/pill.png")
         engine.isRunning = false
 
         try render(HStack(alignment: .top, spacing: 40) {

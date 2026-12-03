@@ -19,7 +19,7 @@ KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
 if security find-identity -v -p codesigning | grep -q "\"$CERT_NAME\""; then
   echo "==> Code signing identity already exists: $CERT_NAME"
-  echo "    Run mac/scripts/build-app.sh to use it."
+  echo "    Run ./scripts/build-app.sh to use it."
   exit 0
 fi
 
@@ -100,6 +100,6 @@ security set-key-partition-list \
   -s -k "" \
   "$KEYCHAIN" >/dev/null 2>&1 || true
 
-echo "==> Done. Now run:  mac/scripts/build-app.sh"
+echo "==> Done. Now run:  ./scripts/build-app.sh"
 echo "    Zap will be signed with '$CERT_NAME', so TCC and Keychain"
 echo "    grants will persist across rebuilds."

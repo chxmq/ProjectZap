@@ -7,8 +7,6 @@ let package = Package(
     products: [
         .executable(name: "Zap", targets: ["Zap"]),
     ],
-    dependencies: [
-    ],
     targets: [
         .executableTarget(
             name: "Zap",
@@ -21,10 +19,7 @@ let package = Package(
                 .linkedFramework("Vision"),
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("CoreGraphics"),
-                .linkedFramework("CoreMedia"),
-                .linkedFramework("CoreVideo"),
                 .linkedFramework("Speech"),
-                .linkedFramework("VideoToolbox"),
             ]
         ),
         .testTarget(

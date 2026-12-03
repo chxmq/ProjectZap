@@ -21,7 +21,7 @@ ENTITLEMENTS="${ROOT}/Sources/Zap/Resources/Zap.entitlements"
 if [[ ! -f "${ROOT}/Sources/Zap/Resources/Zap.icns" ]]; then
   echo "==> App icon"
   PNG="$(mktemp -t zapicon).png"
-  python3 "${ROOT}/scripts/rasterize-zap-svg-icon.py" "${ROOT}/assets/brand/zap-app-icon.svg" "$PNG" \
+  python3 "${ROOT}/scripts/rasterize-icon.py" "${ROOT}/assets/brand/zap-app-icon.svg" "$PNG" \
     && bash "${ROOT}/scripts/make-app-icon.sh" "$PNG" || echo "WARNING: icon not generated"
   rm -f "$PNG"
 fi

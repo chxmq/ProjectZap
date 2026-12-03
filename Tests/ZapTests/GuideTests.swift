@@ -3,8 +3,9 @@ import XCTest
 
 final class GuideTests: XCTestCase {
     func testGuidanceBacksOffAsATaskIsLearned() {
-        XCTAssertEqual((0...6).map(LearnerProgress.fade(afterCompletions:)),
+        XCTAssertEqual((0...6).map { LearnerProgress.fade(afterCompletions: $0, enabled: true) },
                        [.full, .full, .short, .short, .tryFirst, .tryFirst, .tryFirst])
+        XCTAssertEqual(LearnerProgress.fade(afterCompletions: 9, enabled: false), .full)
     }
 
     func testCompletionsAreCountedPerTaskIgnoringCaseAndSpacing() throws {
@@ -30,7 +31,7 @@ final class GuideTests: XCTestCase {
         {"Share": [{"bbox": [100, 200, 140, 240], "confidence": 0.9}], "container": [50, 180, 600, 260], "hint": "right of Save"}
         ```
         """
-        let r = WayloAPIClient.parseDetection(reply, targetLabel: "Share")
+        let r = GuideClient.parseDetection(reply, targetLabel: "Share")
         XCTAssertTrue(r.found)
         XCTAssertEqual(r.bbox, [100, 200, 140, 240])
         XCTAssertEqual(r.confidence, 0.9)
@@ -39,48 +40,48 @@ final class GuideTests: XCTestCase {
     }
 
     func testDetectionRejectsAnEmptyOrInvertedBoxButKeepsTheContainer() {
-        let empty = WayloAPIClient.parseDetection(#"{"Gear": [], "container": [0, 0, 500, 80], "hint": "top bar"}"#, targetLabel: "Gear")
+        let empty = GuideClient.parseDetection(#"{"Gear": [], "container": [0, 0, 500, 80], "hint": "top bar"}"#, targetLabel: "Gear")
         XCTAssertFalse(empty.found)
         XCTAssertEqual(empty.container, [0, 0, 500, 80])
-        XCTAssertFalse(WayloAPIClient.parseDetection(#"{"Gear": [{"bbox": [300, 10, 200, 40]}]}"#, targetLabel: "Gear").found)
-        XCTAssertFalse(WayloAPIClient.parseDetection("no json here", targetLabel: "Gear").found)
+        XCTAssertFalse(GuideClient.parseDetection(#"{"Gear": [{"bbox": [300, 10, 200, 40]}]}"#, targetLabel: "Gear").found)
+        XCTAssertFalse(GuideClient.parseDetection("no json here", targetLabel: "Gear").found)
     }
 
     func testLearnedPlansLabelsAndPicksPersistOnDisk() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let memory = WayloLocalMemory(folder: folder)
+        let memory = GuideMemory(folder: folder)
         let step = Step(index: 1, instruction: "Click File", findDescription: "File menu", targetLabel: "File",
                         elementDescription: "File menu", action: .click, key: nil, screenRegion: .menuBar)
         memory.savePlan(GuidePlan(task: "New folder", app: "Finder", steps: [step]), for: "New  Folder")
         memory.saveLabel("New Folder", app: "Finder", step: "new folder item")
         memory.savePick(app: "Finder", stepKey: "k", x: 0.25, y: 0.5)
-        let reloaded = WayloLocalMemory(folder: folder)
+        let reloaded = GuideMemory(folder: folder)
         XCTAssertEqual(reloaded.plan(for: "new folder")?.steps.first?.targetLabel, "File")
         XCTAssertEqual(reloaded.label(app: "Finder", step: "new folder item"), "New Folder")
         XCTAssertEqual(reloaded.pick(app: "Finder", stepKey: "k")?.relX, 0.25)
         reloaded.forgetPlan("NEW FOLDER")
-        XCTAssertNil(WayloLocalMemory(folder: folder).plan(for: "new folder"))
+        XCTAssertNil(GuideMemory(folder: folder).plan(for: "new folder"))
     }
 
     func testPlanPromptCarriesOnlyTheGroundingItHas() {
-        let bare = WayloPrompts.planUser(task: "Empty the bin", screenContext: "", sessionContext: "", userContext: "")
+        let bare = GuidePrompts.planUser(task: "Empty the bin", screenContext: "", sessionContext: "", userContext: "")
         XCTAssertEqual(bare, "Task: Empty the bin")
-        let grounded = WayloPrompts.planUser(task: "Empty the bin", screenContext: "app: Finder\nbtn:Bin",
+        let grounded = GuidePrompts.planUser(task: "Empty the bin", screenContext: "app: Finder\nbtn:Bin",
                                              sessionContext: "", userContext: "Finder is open")
         XCTAssertTrue(grounded.contains("btn:Bin"))
         XCTAssertTrue(grounded.contains("\"Finder is open\""))
         XCTAssertFalse(grounded.contains("LEARNING SESSION"))
-        XCTAssertTrue(WayloPrompts.desktopSystem.contains("targetLabel"))
+        XCTAssertTrue(GuidePrompts.desktopSystem.contains("targetLabel"))
     }
 
     func testOneFieldRoutesTasksToTheGuideAndQuestionsToTheAnswer() {
         for task in ["make a new folder on the Desktop", "How do I turn on dark mode?", "can you open Safari",
                      "please send this photo on WhatsApp", "show me how to add a chart", "I want to change my wallpaper"] {
-            XCTAssertEqual(ZapIntent.classify(task), .task, task)
+            XCTAssertEqual(RequestKind.classify(task), .task, task)
         }
         for question in ["what does this error mean?", "why is the total wrong", "where is the save button",
                          "explain this graph", "is this email a scam?", "can you explain this?", "", "hello"] {
-            XCTAssertEqual(ZapIntent.classify(question), .ask, question)
+            XCTAssertEqual(RequestKind.classify(question), .ask, question)
         }
     }
 }

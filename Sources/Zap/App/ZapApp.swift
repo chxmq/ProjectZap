@@ -1,28 +1,22 @@
 import AppKit
 import SwiftUI
 
-/// SwiftUI `MenuBarExtra` is the supported path for menu bar items on recent macOS and
-/// participates correctly in Control Center / “Show in Menu Bar” toggles. A plain
-/// `NSStatusItem` can stay invisible even when the toggle is on.
+/// The menu bar bolt: open Zap, see History, change Settings.
 @main
 struct ZapApplication: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @ObservedObject private var settings = AppSettings.shared
 
     var body: some Scene {
         MenuBarExtra {
-            Button("Open Zap  ⌘⇧Space") { ZapNotch.shared.open() }
-            Button("History") { ZapNotch.shared.open(.history) }
+            Button("Open Zap  \(settings.displayName(for: .openZap))") { NotchModel.shared.open() }
+            Button("History") { NotchModel.shared.open(.history) }
             Divider()
-            Button("Settings…") {
-                NSApp.activate(ignoringOtherApps: true)
-                appDelegate.coordinator.openSettingsWindow()
-            }
-            .keyboardShortcut(",", modifiers: .command)
+            Button("Settings…") { SettingsWindow.show() }
+                .keyboardShortcut(",", modifiers: .command)
             Divider()
-            Button("Quit Zap") {
-                NSApp.terminate(nil)
-            }
-            .keyboardShortcut("q", modifiers: .command)
+            Button("Quit Zap") { NSApp.terminate(nil) }
+                .keyboardShortcut("q", modifiers: .command)
         } label: {
             Image(systemName: "bolt.fill")
                 .symbolRenderingMode(.monochrome)

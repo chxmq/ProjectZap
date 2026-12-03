@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Build Zap.icns for macOS from a 1024×1024 master PNG (default: Android launcher).
-# Prefer: run scripts/sync-zap-app-icon.sh from repo root (renders SVG → PNG + this script).
+# Build Zap.icns from a 1024×1024 master PNG (first argument).
+# Called by build-app.sh after rasterize-icon.py renders assets/brand/zap-app-icon.svg to a PNG.
 # Requires: sips, iconutil (macOS).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-REPO="$(cd "$ROOT/.." && pwd)"
-SRC="${1:-${REPO}/android/app/src/main/res/drawable/ic_launcher.png}"
+SRC="${1:?usage: make-app-icon.sh <1024px master PNG>}"
 ICONSET="${ROOT}/Sources/Zap/Resources/Zap.iconset"
 ICNS_OUT="${ROOT}/Sources/Zap/Resources/Zap.icns"
 
