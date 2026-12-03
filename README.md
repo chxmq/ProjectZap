@@ -1,13 +1,34 @@
-# Zap
+<div align="center">
 
-A macOS assistant that lives in the notch. Ask about your screen, or say what you want to do.
+# ⚡ Zap
+
+### Stop typing. Show AI what you mean.
+
+**A screen-aware assistant that lives in your Mac's notch. Ask about anything on your screen, or say what you want to do, and Zap points at the exact spot.**
+
+[![Platform: macOS 14+](https://img.shields.io/badge/macOS-14%2B-1a0810?style=flat-square&labelColor=ff5b3d)](#setup)
+[![Swift 5.10+](https://img.shields.io/badge/Swift-5.10%2B-1a0810?style=flat-square&labelColor=c965ff)](#technologies)
+[![AI: Gemini](https://img.shields.io/badge/AI-Gemini-1a0810?style=flat-square&labelColor=ffa45e)](#privacy)
+
+[**How it works**](#what-zap-does) · [**Ways in**](#ways-in) · [**Setup**](#setup) · [**Privacy**](#privacy) · [**Project structure**](#project-structure)
+
+</div>
 
 **Team Snack Overflow** · Code Rush 24-hour hackathon, IGNITRON 2K26, GM University · Domain: AI for Education & Smart Learning
 
 > Status: hackathon build, in development. Full end-to-end testing across many apps is still pending.
 
-## Problem
-Someone stuck on something on screen (an error, a sum, a new app) has to retype or screenshot it before an AI tool can help. The tool then describes the fix in a chat instead of showing where it is.
+---
+
+## Why Zap
+
+Most AI help dies because you are **retyping what is already on your screen**, and then reading a chat that describes a button you still cannot find. Zap removes both steps:
+
+> **Press ⌘⇧Space or hold the right ⌘ key → ask or say what you need → Zap answers and rings the exact spot on your real screen, or walks you through the task one click at a time.**
+
+अपनी भाषा में बोलो — Zap आपकी स्क्रीन पढ़ लेगा। *(Speak in your own language; Zap reads your screen.)*
+
+---
 
 ## What Zap does
 Zap has one field, in a panel that drops from the notch. You type or say one line. Zap decides locally whether it is a question or a task; an unclear line is treated as a question.
