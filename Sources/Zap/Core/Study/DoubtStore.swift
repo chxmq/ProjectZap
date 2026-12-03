@@ -24,6 +24,12 @@ struct Doubt: Codable, Identifiable, Equatable {
     }
 }
 
+struct WeakTopic: Equatable {
+    let topic: String
+    let count: Int
+    let solutions: Int
+}
+
 @MainActor
 final class DoubtStore: ObservableObject {
     @Published private(set) var doubts: [Doubt] = []
@@ -41,6 +47,23 @@ final class DoubtStore: ObservableObject {
             // Keep an unreadable log aside so the next save cannot erase it.
             try? FileManager.default.moveItem(at: file, to: self.folder.appendingPathComponent("doubts-unreadable-\(Int(Date().timeIntervalSince1970)).json"))
         }
+    }
+
+    /// Recent distinct topics, so the tutor can reuse a name instead of rewording it.
+    var recentTopics: [String] {
+        var seen = Set<String>()
+        return Array(doubts.map(\.topic).filter { seen.insert($0.lowercased()).inserted }.prefix(30))
+    }
+
+    /// Topics that came up twice or more, or needed the full solution, worst first.
+    nonisolated static func weakTopics(_ doubts: [Doubt], limit: Int = 3) -> [WeakTopic] {
+        let all = Dictionary(grouping: doubts) { $0.topic.lowercased() }.values.map { group in
+            WeakTopic(topic: group[0].topic, count: group.count,
+                      solutions: group.filter { $0.rung >= StudyTutor.Rung.solution.rawValue }.count)
+        }
+        let weak = all.filter { $0.count > 1 || $0.solutions > 0 }
+            .sorted { ($0.count, $0.solutions, $1.topic) > ($1.count, $1.solutions, $0.topic) }
+        return Array(weak.prefix(limit))
     }
 
     func upsert(_ doubt: Doubt) {

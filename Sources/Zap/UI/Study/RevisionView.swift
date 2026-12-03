@@ -11,19 +11,35 @@ struct RevisionView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(store.doubts, selection: $selected) { d in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(d.topic).font(.headline)
-                    Text("\(d.solved ? "Fixed" : "Open") · hint level \(d.rung) · \(d.due <= Date() ? "due now" : "due \(d.due.formatted(.relative(presentation: .named)))")")
-                        .font(.caption).foregroundStyle(.secondary)
+            List(selection: $selected) {
+                let weak = DoubtStore.weakTopics(store.doubts)
+                if !weak.isEmpty {
+                    Section("Weak topics") {
+                        ForEach(weak, id: \.topic) { w in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(w.topic).font(.headline)
+                                Text("Asked \(w.count)× · needed the answer \(w.solutions)×")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
-                .tag(d.id)
-                .contextMenu { Button("Delete", role: .destructive) { store.delete(d) } }
+                Section("Doubts") {
+                    ForEach(store.doubts) { d in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(d.topic).font(.headline)
+                            Text("\(d.solved ? "Done" : "Open") · \(d.rung >= StudyTutor.Rung.solution.rawValue ? "answer shown" : "hints only") · \(d.due <= Date() ? "due now" : "due \(d.due.formatted(.relative(presentation: .named)))")")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        .tag(d.id)
+                        .contextMenu { Button("Delete", role: .destructive) { store.delete(d) } }
+                    }
+                }
             }
             .frame(minWidth: 240)
         } detail: {
             if let d = doubt { practice(d) } else {
-                Text(store.doubts.isEmpty ? "Your doubts will collect here." : "Pick a doubt to find it again.")
+                Text(store.doubts.isEmpty ? "Your doubts will collect here." : "Pick a doubt to revise it.")
                     .foregroundStyle(.secondary)
             }
         }
@@ -35,7 +51,14 @@ struct RevisionView: View {
     private func practice(_ d: Doubt) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(d.question).font(.title3.bold())
-            Text("Click the part of this screen where the problem was.").foregroundStyle(.secondary)
+            Text(d.box == nil ? "Answer it in your head, then check against the hint." : "Click the part of this screen the question was about.")
+                .foregroundStyle(.secondary)
+            if d.box == nil, verdict == nil {
+                HStack {
+                    Button("I remembered") { grade(d, true) }
+                    Button("Not yet") { grade(d, false) }
+                }
+            }
             if let image = store.image(for: d), let box = d.box {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
                     .overlay(GeometryReader { geo in
@@ -44,11 +67,7 @@ struct RevisionView: View {
                         ZStack(alignment: .topLeading) {
                             Color.clear.contentShape(Rectangle()).onTapGesture { point in
                                 guard verdict == nil else { return }
-                                let hit = target.insetBy(dx: -14, dy: -10).contains(point)
-                                verdict = hit
-                                var updated = d
-                                updated.review(correct: hit)
-                                store.upsert(updated)
+                                grade(d, target.insetBy(dx: -14, dy: -10).contains(point))
                             }
                             if let verdict {
                                 RoundedRectangle(cornerRadius: 5).stroke(verdict ? Color.green : Color.orange, lineWidth: 3)
@@ -60,12 +79,19 @@ struct RevisionView: View {
                     })
             }
             if let verdict {
-                Text(verdict ? "Found it. Next review is further away." : "It was the boxed part. It comes back tomorrow.").bold()
+                Text(verdict ? "Got it. Next review is further away." : "It comes back tomorrow.").bold()
                 Text(d.nudge)
                 Button("Try again") { self.verdict = nil }
             }
             Spacer()
         }
         .padding()
+    }
+
+    private func grade(_ d: Doubt, _ correct: Bool) {
+        verdict = correct
+        var updated = d
+        updated.review(correct: correct)
+        store.upsert(updated)
     }
 }
