@@ -134,9 +134,9 @@ struct AnswerTutor {
         guard let jpeg = await LLMImageEncoding.jpegData(from: nsImage, maxDimension: 1600) else {
             throw ZapError("Could not encode the screenshot.")
         }
-        let request = GeminiRequest(system: Self.system, prompt: prompt,
+        let request = ModelRequest(system: Self.system, prompt: prompt,
                                     images: [.init(base64: jpeg.base64EncodedString(), mimeType: "image/jpeg")],
                                     schema: schema)
-        return try await GeminiClient.generate(request, job: .answer)
+        return try await ModelClient.generate(request, job: .answer)
     }
 }

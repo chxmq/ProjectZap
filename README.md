@@ -151,17 +151,20 @@ assets/             brand artwork
   - the tests.
 
 ## Technologies
-Swift, SwiftUI, AppKit, ScreenCaptureKit, Vision, Accessibility API, Speech, AVFoundation, Google Gemini API. No third-party Swift packages.
+Swift, SwiftUI, AppKit, ScreenCaptureKit, Vision, Accessibility API, Speech, AVFoundation; Gemini, Claude, OpenAI, Groq and Ollama APIs. No third-party Swift packages.
 
-Gemini models (December 2026), one place to change them: `Sources/Zap/Platform/GeminiClient.swift`.
+Pick the AI provider in Settings → AI Provider. Every call goes to the provider you picked, with your own key; Ollama and local servers need none. Models as of December 2026, in one place: `Sources/Zap/Platform/ModelClient.swift`.
 
-| Job | Model | Fallback |
-|---|---|---|
-| Answer about the screen | `gemini-4-hydrogen` | `gemini-3.5-flash-lite` |
-| Plan a task | `gemini-4-hydrogen` | `gemini-3.5-flash-lite` |
-| Find a control on screen | `gemini-4-hydrogen` (ultra-high image resolution) | `gemini-3.5-flash-lite` |
-| Recover when a step is lost | `gemini-4-hydrogen` | `gemini-3.8-flash` |
-| Pick between look-alike controls | `gemini-3.5-flash-lite` | — |
+| Provider | Answers, plans, finds controls | Fast pick between look-alikes | Boxes |
+|---|---|---|---|
+| Google Gemini (default) | `gemini-4-hydrogen`, then `gemini-3.5-flash-lite` (recovery: `gemini-3.8-flash`) | `gemini-3.5-flash-lite` | 0–1000 grid |
+| Anthropic | `claude-opus-5-5`, then `claude-sonnet-5-5` | `claude-haiku-5-5` | pixels |
+| OpenAI | `gpt-6.1-terra`, then `gpt-6-luna` | `gpt-6-luna` | 0–1000 grid |
+| Groq | `qwen/qwen3.8-27b` (preview) | same | 0–1000 grid |
+| Ollama, on this Mac | `qwen3.5:9b` (16 GB Mac) or `qwen3.8:27b` (32 GB+) | same | 0–1000 grid |
+| Any OpenAI-compatible server | the model you name | same | 0–1000 grid |
+
+A model you type or choose in Settings goes first; the provider's own chain stands behind it.
 
 ## Team
 - Yash Saraogi ([@chxmq](https://github.com/chxmq))

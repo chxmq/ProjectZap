@@ -24,10 +24,10 @@ final class GuideClient {
             DebugLogger.log("PLAN", "remembered plan for '\(task)' — no AI call")
             return remembered
         }
-        let text = try await gemini(.plan, system: GuidePrompts.desktopSystem,
-                                    prompt: GuidePrompts.planUser(task: task, screenContext: screenContext,
-                                                                  sessionContext: sessionContext, userContext: ""),
-                                    json: true)
+        let text = try await generate(.plan, system: GuidePrompts.desktopSystem,
+                                      prompt: GuidePrompts.planUser(task: task, screenContext: screenContext,
+                                                                    sessionContext: sessionContext, userContext: ""),
+                                      json: true)
         let data = Data(PlanParser.stripMarkdownFences(text).utf8)
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let clarify = obj["clarify"] as? [String: Any],
@@ -46,11 +46,11 @@ final class GuideClient {
     func recover(screenshotBase64: String, imageWidth: Int, imageHeight: Int, task: String,
                  stepIndex: Int, totalSteps: Int, instruction: String, targetLabel: String,
                  userMessage: String = "") async throws -> RecoverResult {
-        let text = try await gemini(.recover, system: GuidePrompts.recoverySystem,
-                                    prompt: GuidePrompts.recoveryUser(task: task, stepIndex: stepIndex, totalSteps: totalSteps,
-                                                                      instruction: instruction, targetLabel: targetLabel,
-                                                                      userMessage: userMessage),
-                                    imageBase64: screenshotBase64, json: true)
+        let text = try await generate(.recover, system: GuidePrompts.recoverySystem,
+                                      prompt: GuidePrompts.recoveryUser(task: task, stepIndex: stepIndex, totalSteps: totalSteps,
+                                                                        instruction: instruction, targetLabel: targetLabel,
+                                                                        userMessage: userMessage),
+                                      imageBase64: screenshotBase64, json: true)
         return PlanParser.parseRecover(from: Data(PlanParser.stripMarkdownFences(text).utf8))
     }
 
@@ -60,14 +60,17 @@ final class GuideClient {
     /// containing group and a spoken hint for when the exact box is not trustworthy.
     func visionBox(imageBase64: String, targetLabel: String, stepInstruction: String,
                     ocrContext: String = "") async throws -> VisionBoxResponse {
-        let text = try await gemini(.ground, system: nil,
-                                    prompt: GuidePrompts.detection(targetLabel: targetLabel, stepInstruction: stepInstruction,
-                                                                   ocrContext: String(ocrContext.prefix(1200))),
-                                    imageBase64: imageBase64, json: false)
-        return Self.parseDetection(text, targetLabel: targetLabel)
+        // Claude points in pixels of the image it sees; the others use the 0–1000 grid.
+        let pixels = await ModelClient.route().provider.groundsInPixels ? ModelClient.pixelSize(ofBase64: imageBase64) : nil
+        let text = try await generate(.ground, system: nil,
+                                      prompt: GuidePrompts.detection(targetLabel: targetLabel, stepInstruction: stepInstruction,
+                                                                     ocrContext: String(ocrContext.prefix(1200)), pixelSize: pixels),
+                                      imageBase64: imageBase64, json: false)
+        return Self.parseDetection(text, targetLabel: targetLabel, pixelSize: pixels)
     }
 
-    static func parseDetection(_ text: String, targetLabel: String) -> VisionBoxResponse {
+    /// `pixelSize` set: boxes came back in pixels of that image and are moved onto the 0–1000 grid.
+    static func parseDetection(_ text: String, targetLabel: String, pixelSize: CGSize? = nil) -> VisionBoxResponse {
         var body = text
         if let fence = text.range(of: "```json"), let end = text.range(of: "```", range: fence.upperBound..<text.endIndex) {
             body = String(text[fence.upperBound..<end.lowerBound])
@@ -78,8 +81,12 @@ final class GuideClient {
             return VisionBoxResponse(found: false, bbox: nil, label: nil)
         }
         func box(_ any: Any?) -> [Double]? {
-            guard let b = (any as? [NSNumber])?.map(\.doubleValue), b.count == 4,
-                  b.allSatisfy({ $0 >= 0 && $0 <= 1000 }), b[0] < b[2], b[1] < b[3] else { return nil }
+            guard var b = (any as? [NSNumber])?.map(\.doubleValue), b.count == 4 else { return nil }
+            if let size = pixelSize {
+                b = [b[0] / size.width, b[1] / size.height, b[2] / size.width, b[3] / size.height]
+                    .map { min(max($0 * 1000, 0), 1000) }
+            }
+            guard b.allSatisfy({ $0 >= 0 && $0 <= 1000 }), b[0] < b[2], b[1] < b[3] else { return nil }
             return b
         }
         let container = box(obj["container"])
@@ -98,7 +105,7 @@ final class GuideClient {
 
     /// Set-of-mark choice: which numbered badge on the screenshot is the target (0 = none).
     func pickElement(imageBase64: String, target: String, stepInstruction: String, count: Int) async -> Int {
-        guard count > 0, let text = try? await gemini(.pick, system: nil,
+        guard count > 0, let text = try? await generate(.pick, system: nil,
                                                        prompt: GuidePrompts.pick(target: target, stepInstruction: stepInstruction, count: count),
                                                        imageBase64: imageBase64, json: false),
               let match = text.range(of: #"-?\d+"#, options: .regularExpression),
@@ -126,17 +133,17 @@ final class GuideClient {
         memory.pick(app: app, stepKey: stepKey)
     }
 
-    // MARK: - Gemini
+    // MARK: - Model calls
 
-    /// One guide call through the shared Gemini client, with the job's own models.
-    private func gemini(_ job: GeminiJob, system: String?, prompt: String, imageBase64: String? = nil,
-                        json: Bool) async throws -> String {
+    /// One guide call through the shared client, on the provider chosen in Settings.
+    private func generate(_ job: ModelJob, system: String?, prompt: String, imageBase64: String? = nil,
+                          json: Bool) async throws -> String {
         // PNG base64 starts with "iVBOR"; everything else the engine sends is JPEG.
-        let images = imageBase64.map { [GeminiRequest.Image(base64: $0, mimeType: $0.hasPrefix("iVBOR") ? "image/png" : "image/jpeg")] } ?? []
+        let images = imageBase64.map { [ModelRequest.Image(base64: $0, mimeType: $0.hasPrefix("iVBOR") ? "image/png" : "image/jpeg")] } ?? []
         do {
-            return try await GeminiClient.generate(GeminiRequest(system: system, prompt: prompt, images: images, json: json), job: job)
+            return try await ModelClient.generate(ModelRequest(system: system, prompt: prompt, images: images, json: json), job: job)
         } catch let error as ZapError {
-            throw APIError.serverMessage(error.errorDescription ?? "Gemini returned an error.")
+            throw APIError.serverMessage(error.errorDescription ?? "The model returned an error.")
         }
     }
 }
@@ -218,9 +225,9 @@ enum APIError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .serverError: return "Gemini returned an error."
+        case .serverError: return "The model returned an error."
         case .serverMessage(let detail): return detail
-        case .decodingError: return "Could not read Gemini's reply."
+        case .decodingError: return "Could not read the model's reply."
         case .clarify(let prompt, _): return prompt
         }
     }

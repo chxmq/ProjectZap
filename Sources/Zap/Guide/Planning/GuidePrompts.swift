@@ -576,7 +576,10 @@ Ground the plan in this snapshot:
         return text + "Analyze the screenshot and respond with RELABEL, SCROLL or REPLAN JSON."
     }
 
-    static func detection(targetLabel: String, stepInstruction: String, ocrContext: String) -> String {
+    /// `pixelSize` set: ask for boxes in pixels of that image (Claude's native space) instead of the 0-1000 grid.
+    static func detection(targetLabel: String, stepInstruction: String, ocrContext: String, pixelSize: CGSize? = nil) -> String {
+        let scale = pixelSize.map { "in pixels of this \(Int($0.width))x\(Int($0.height)) image (0,0 = top-left, \(Int($0.width)),\(Int($0.height)) = bottom-right)" }
+            ?? "on a 0-1000 scale (0,0 = top-left of image, 1000,1000 = bottom-right)"
         let schema = #"{"\#(targetLabel)": [{"bbox": [x_min, y_min, x_max, y_max], "confidence": 0.0}], "container": [x_min, y_min, x_max, y_max], "hint": "short spoken phrase saying where it is"}"#
         let ocrSection = ocrContext.isEmpty ? "" : "\n\n## Visible text on this screen (read by on-device OCR)\n\(ocrContext)\nThe target is usually at or near its own label or these related words."
         return #"""
@@ -606,7 +609,7 @@ The user is trying to: \#(stepInstruction)\#(ocrSection)
   to confidently point at the wrong icon.
 - ALWAYS ALSO return "container" and "hint", even when your confidence in the
   exact box is low or the list is empty:
-  * "container" = the bounding box (same 0-1000 scale) of the CONTAINING GROUP
+  * "container" = the bounding box (same coordinates as the target) of the CONTAINING GROUP
     the target sits in — the toolbar, button row, panel, or menu that holds it.
     A group is big and unambiguous, so you can be confident about it even when
     the individual icon is tiny. Example: for a paperclip in Gmail's compose
@@ -621,7 +624,7 @@ The user is trying to: \#(stepInstruction)\#(ocrSection)
 - Coordinates use format [x_min, y_min, x_max, y_max] where:
   * (x_min, y_min) is the top-left corner
   * (x_max, y_max) is the bottom-right corner
-  * All values are on a 0-1000 scale (0,0 = top-left of image, 1000,1000 = bottom-right)
+  * All values are \#(scale)
 
 ## Output Requirements
 Return ONLY a JSON object wrapped in triple backticks labeled json, like this:

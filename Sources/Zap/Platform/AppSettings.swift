@@ -27,24 +27,43 @@ enum LLMBackend: String, CaseIterable, Identifiable {
 
     var tagline: String {
         switch self {
-        case .openAI: "GPT-4o vision"
-        case .anthropic: "Claude 3.5 Sonnet"
-        case .gemini: "Gemini 3.5 Flash-Lite"
-        case .groq: "Fastest cloud inference"
-        case .ollama: "Qwen3-VL — runs offline"
+        case .openAI: "GPT-6.1 Terra · GPT-6 Luna"
+        case .anthropic: "Claude Opus 5.5 · Haiku 5.5"
+        case .gemini: "Gemini 4 Hydrogen · 3.5 Flash-Lite"
+        case .groq: "Qwen 3.8 27B · fastest cloud"
+        case .ollama: "Qwen 3.5 9B · runs offline"
         case .customLocal: "Any OpenAI-compatible server"
         }
     }
 
+    /// The model each provider leads with. Current as of December 2026.
     var defaultModel: String {
         switch self {
-        case .openAI: "gpt-4o"
-        case .anthropic: "claude-3-5-sonnet-20241022"
-        case .gemini: "gemini-3.5-flash-lite"
-        case .groq: "llama-3.2-90b-vision-preview"
-        case .ollama: "qwen3-vl:8b"
+        case .openAI: "gpt-6.1-terra"
+        case .anthropic: "claude-opus-5-5"
+        case .gemini: "gemini-4-hydrogen"
+        case .groq: "qwen/qwen3.8-27b"
+        case .ollama: "qwen3.5:9b"
         case .customLocal: "~/.zap/models/fastvlm-1.5b"
         }
+    }
+
+    /// Current models worth picking, best first. Any other id can still be typed in.
+    var suggestedModels: [String] {
+        switch self {
+        case .openAI: ["gpt-6.1-terra", "gpt-6-luna"]
+        case .anthropic: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"]
+        case .gemini: ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+        case .groq: ["qwen/qwen3.8-27b"]
+        case .ollama: ["qwen3.5:9b", "qwen3.8:27b", "qwen3.5:4b"]
+        case .customLocal: []
+        }
+    }
+
+    /// Defaults earlier builds saved that no longer serve requests; a saved one means "use the current default".
+    static func isRetired(_ model: String) -> Bool {
+        model.hasPrefix("gemini-2.")
+            || ["gpt-4o", "claude-3-5-sonnet-20241022", "llama-3.2-90b-vision-preview", "qwen3-vl:8b"].contains(model)
     }
 }
 
@@ -122,7 +141,7 @@ enum HotkeyKeycodes {
 
 // MARK: - Snapshot
 
-/// API keys read once on the main actor, so async Gemini calls never read
+/// API keys read once on the main actor, so async model calls never read
 /// `AppSettings` off the main thread.
 struct AppSettingsSnapshot: Sendable {
     let apiKeysByBackend: [LLMBackend: String]
@@ -242,7 +261,7 @@ final class AppSettings: ObservableObject {
 
     // MARK: - Snapshot
 
-    /// Call on the main actor right before a Gemini request.
+    /// Call on the main actor right before a model request.
     @MainActor
     func snapshot() -> AppSettingsSnapshot {
         warmAPIKeyCache()
@@ -260,7 +279,7 @@ final class AppSettings: ObservableObject {
     /// Returns the user's saved model id for `backend`, or that provider's default.
     func model(for backend: LLMBackend) -> String {
         let map = defaults.dictionary(forKey: Keys.llmModelPerProvider) as? [String: String] ?? [:]
-        if let saved = map[backend.rawValue], !saved.isEmpty { return saved }
+        if let saved = map[backend.rawValue], !saved.isEmpty, !LLMBackend.isRetired(saved) { return saved }
         return backend.defaultModel
     }
 
@@ -345,8 +364,7 @@ final class AppSettings: ObservableObject {
         }
         llmBackend = backend
         let stored = defaults.string(forKey: Keys.llmModel)
-        // Gemini 2.0/2.5 IDs saved by earlier builds no longer serve requests.
-        llmModel = stored.flatMap { $0.hasPrefix("gemini-2.") ? nil : $0 } ?? backend.defaultModel
+        llmModel = stored.flatMap { LLMBackend.isRetired($0) ? nil : $0 } ?? backend.defaultModel
 
         // Local provider URLs
         ollamaBaseURL = defaults.string(forKey: Keys.ollamaBaseURL)

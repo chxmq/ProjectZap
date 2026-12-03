@@ -426,9 +426,22 @@ private struct ModelField: View {
                         .buttonStyle(.plain)
                     }
                 }
-                TextField(settings.llmBackend.defaultModel, text: $settings.llmModel)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 320)
+                HStack(spacing: 8) {
+                    TextField(settings.llmBackend.defaultModel, text: $settings.llmModel)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 320)
+                    if !settings.llmBackend.suggestedModels.isEmpty {
+                        Menu("Current models") {
+                            ForEach(settings.llmBackend.suggestedModels, id: \.self) { model in
+                                Button(model == settings.llmBackend.defaultModel ? "\(model) (default)" : model) {
+                                    settings.llmModel = model
+                                }
+                            }
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                    }
+                }
                 Text("Default for \(settings.llmBackend.displayName) is `\(settings.llmBackend.defaultModel)`.")
                     .font(.system(size: 11))
                     .foregroundStyle(ZapTheme.inkSoft)
@@ -542,8 +555,8 @@ private struct OllamaConfigView: View {
     @State private var pullFraction: Double? = nil
     @State private var isPulling = false
 
-    private static let recommendedModel = "qwen3-vl:8b"
-    private static let recommendedSizeLabel = "~6.1 GB"
+    private static let recommendedModel = LLMBackend.ollama.defaultModel
+    private static let recommendedSizeLabel = "~6.6 GB"
 
     enum ProbeStatus: Equatable {
         case idle
@@ -674,7 +687,7 @@ private struct OllamaConfigView: View {
                     .help("Refresh installed models")
                 }
                 if installedModels.isEmpty {
-                    Text("No models installed yet — pull one below or run `ollama pull qwen3-vl:8b` in Terminal.")
+                    Text("No models installed yet — pull one below or run `ollama pull qwen3.5:9b` in Terminal.")
                         .font(.system(size: 11))
                         .foregroundStyle(ZapTheme.inkSoft)
                     TextField(settings.llmBackend.defaultModel, text: $settings.llmModel)
@@ -694,7 +707,7 @@ private struct OllamaConfigView: View {
                     .labelsHidden()
                     .frame(maxWidth: 320)
                 }
-                Text("Recommended: `qwen3-vl:8b` — strongest open vision-language model under 10B.")
+                Text("Recommended: `qwen3.5:9b` for a 16 GB Mac. With 32 GB or more, `qwen3.8:27b` (~18 GB) points more precisely.")
                     .font(.system(size: 11))
                     .foregroundStyle(ZapTheme.inkSoft)
             }
@@ -713,7 +726,7 @@ private struct OllamaConfigView: View {
 
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Qwen3-VL 8B")
+                        Text("Qwen 3.5 9B")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(ZapTheme.ink)
                         Text("`\(Self.recommendedModel)` · \(Self.recommendedSizeLabel) · Apache-2.0")
@@ -1425,6 +1438,7 @@ private struct HistorySection: View {
 // MARK: - Privacy section
 
 private struct PrivacySection: View {
+    @ObservedObject private var settings = AppSettings.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             SectionHeader(
@@ -1447,7 +1461,9 @@ private struct PrivacySection: View {
                 privacyRow(
                     icon: "photo",
                     title: "Screen + on-screen text",
-                    text: "When you ask or start a guide, a screenshot, the text and controls on screen, and your words go to Google Gemini with your own key. Google's privacy policy applies."
+                    text: settings.llmBackend.needsAPIKey
+                        ? "When you ask or start a guide, a screenshot, the text and controls on screen, and your words go to \(settings.llmBackend.displayName) with your own key. Their privacy policy applies."
+                        : "When you ask or start a guide, a screenshot, the text and controls on screen, and your words go to the model running on this Mac. Nothing leaves it."
                 )
                 privacyRow(
                     icon: "clock.arrow.circlepath",
