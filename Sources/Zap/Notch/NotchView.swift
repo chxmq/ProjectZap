@@ -1,82 +1,160 @@
 import SwiftUI
 
-/// Zap's single interface: a black pill fused with the notch, and one panel that drops from it.
-/// Idle it holds one field and Recent; it turns into the answer, the guide, or History in place.
+/// Zap's single interface: the notch itself, grown. Closed it is the notch; while a guide runs,
+/// wings beside it carry the bolt and the step count; open, it drops into the panel that holds
+/// the field, an answer, the guide, or History.
 struct NotchView: View {
-    static let width: CGFloat = 440
+    /// The visible panel body: the open shape less its inward-curved top corners.
+    static let bodyWidth = NotchLayout.openWidth - 2 * NotchShape.expanded.top
 
-    @ObservedObject var expansion: NotchExpansion
+    @ObservedObject var stage: NotchStage
     @ObservedObject private var notch = NotchModel.shared
     @ObservedObject private var session = NotchModel.shared.session
     @ObservedObject private var engine = GuidanceEngine.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            pill
-            if expansion.expanded { panel }
+        let layout = stage.layout
+        let phase = stage.phase
+        let size = layout.size(for: phase, contentHeight: stage.contentHeight)
+        ZStack(alignment: .top) {
+            surface(height: size.height)
+            if phase == .live {
+                wings.transition(.opacity)
+            }
+            if phase == .open {
+                VStack(spacing: 0) {
+                    header.frame(height: layout.notchHeight)
+                    panel
+                }
+                .transition(reveal)
+            }
         }
-        .frame(width: Self.width)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: size.width, height: size.height, alignment: .top)
+        .clipShape(NotchShape(phase: phase))
+        .shadow(color: .black.opacity(phase == .open ? 0.5 : 0), radius: 16, y: 8)
+        .offset(x: layout.notch.midX - layout.canvas.midX)
+        .frame(width: NotchLayout.canvasSize.width, height: NotchLayout.canvasSize.height, alignment: .top)
+        .animation(motion(for: phase), value: phase)
+        .animation(motion(for: phase), value: stage.contentHeight)
         .preferredColorScheme(.dark)
     }
 
-    // MARK: Pill
+    // MARK: Motion
 
-    private var pill: some View {
-        HStack(spacing: 0) {
-            ZapWordmark(size: .small)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Spacer().frame(width: NotchMetrics.current().hasNotch ? NotchMetrics.current().width : 0)
-            pillStatus
-                .frame(maxWidth: .infinity, alignment: .trailing)
+    private func motion(for phase: NotchPhase) -> Animation {
+        if reduceMotion { return .easeInOut(duration: 0.15) }
+        switch phase {
+        case .open: return .spring(response: 0.42, dampingFraction: 0.8)
+        case .peek: return .interactiveSpring(response: 0.38, dampingFraction: 0.8)
+        case .closed, .live: return .spring(response: 0.45, dampingFraction: 1)
         }
-        .padding(.horizontal, 16)
-        .frame(height: max(NotchMetrics.current().height, 32))
-        .background(BottomRoundedRectangle(radius: expansion.expanded ? 0 : 16).fill(Color.black))
-        .contentShape(Rectangle())
-        .onTapGesture { expansion.expanded.toggle() }
+    }
+
+    /// Content condenses out of the notch: from blurred and squashed against the top to sharp.
+    private var reveal: AnyTransition {
+        if reduceMotion { return .opacity }
+        return .asymmetric(insertion: .modifier(active: Reveal(hidden: 1), identity: Reveal(hidden: 0)),
+                           removal: .opacity.animation(.easeOut(duration: 0.12)))
+    }
+
+    // MARK: Surface
+
+    /// Black where it meets the notch, fading into Zap's plum below it when open.
+    private func surface(height: CGFloat) -> some View {
+        ZStack {
+            Color.black
+            if stage.phase == .open {
+                ZapBackground(compact: true)
+                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0),
+                                                 .init(color: .black, location: min(1, (stage.layout.notchHeight + 40) / max(height, 1)))],
+                                         startPoint: .top, endPoint: .bottom))
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    // MARK: Live: the guide in the wings
+
+    private var wings: some View {
+        HStack(spacing: 0) {
+            LightningBoltShape()
+                .fill(ZapTheme.marsGradient)
+                .frame(width: 10, height: 15)
+                .shadow(color: ZapTheme.mars.opacity(0.6), radius: 4)
+                .frame(maxWidth: .infinity)
+            Color.clear.frame(width: stage.layout.notch.width)
+            stepCount.frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, NotchShape.compact.top)
+        .frame(height: stage.layout.notchHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(engine.stepCount > 0 ? "Zap guide, step \(engine.currentStepIndex + 1) of \(engine.stepCount)" : "Zap guide")
     }
 
     @ViewBuilder
-    private var pillStatus: some View {
-        if engine.isRunning, engine.stepCount > 0 {
-            Text("Step \(engine.currentStepIndex + 1) of \(engine.stepCount)")
-                .font(.system(size: 12, weight: .semibold))
+    private var stepCount: some View {
+        if engine.stepCount == 0 || engine.state == .locating {
+            ProgressView().controlSize(.mini).tint(ZapTheme.amber)
+        } else {
+            Text("\(min(engine.currentStepIndex + 1, engine.stepCount))/\(engine.stepCount)")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(ZapTheme.amber)
-        } else if session.busy || notch.planning {
+                .contentTransition(.numericText())
+                .animation(.snappy, value: engine.currentStepIndex)
+        }
+    }
+
+    // MARK: Open: the band beside the notch, then the panel
+
+    private var header: some View {
+        HStack(spacing: 0) {
+            ZapWordmark(size: .small)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Color.clear.frame(width: stage.layout.notch.width)
+            headerStatus
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(.horizontal, NotchShape.expanded.top + 12)
+    }
+
+    @ViewBuilder
+    private var headerStatus: some View {
+        if session.busy || notch.planning {
             ProgressView().controlSize(.small).tint(ZapTheme.amber)
-        } else if expansion.expanded {
+        } else if !engine.isRunning {
             HotkeyChip(text: AppSettings.shared.displayName(for: .openZap), help: "Open Zap from anywhere")
         }
     }
 
-    // MARK: Panel
-
     private var panel: some View {
         VStack(alignment: .leading, spacing: 0) {
             content
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 16)
             if showsFooter { footer }
         }
-        .frame(width: Self.width)
-        .background(ZapBackground(compact: true))
-        .clipShape(BottomRoundedRectangle(radius: 18))
-        .overlay(BottomRoundedRectangle(radius: 18).stroke(ZapTheme.surfaceStroke, lineWidth: 1))
-        .shadow(color: .black.opacity(0.4), radius: 14, x: 0, y: 6)
-        .onExitCommand { expansion.expanded = false }
+        .frame(width: Self.bodyWidth)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(GeometryReader { Color.clear.preference(key: ContentHeightKey.self, value: $0.size.height) })
+        .onPreferenceChange(ContentHeightKey.self) { stage.contentHeight = $0 }
+        .onExitCommand { stage.send(.escape) }
     }
 
-    private var showsFooter: Bool { !engine.isRunning && session.diagnosis == nil && !session.busy }
+    private var showsFooter: Bool { !engine.isRunning && engine.state != .complete && session.diagnosis == nil && !session.busy }
 
     @ViewBuilder
     private var content: some View {
         if engine.isRunning {
             GuideSection(engine: engine)
         } else if engine.state == .complete {
-            DoneSection(engine: engine) { engine.state = .idle; notch.clear() }
+            DoneSection(engine: engine, onClose: { stage.send(.escape) }) { engine.state = .idle; notch.clear() }
         } else if session.busy || session.diagnosis != nil {
             AnswerSection(session: session, notch: notch)
+        } else if notch.planning {
+            Working(text: "Planning your steps…")
         } else {
             switch notch.page {
             case .home: HomeSection(notch: notch, session: session)
@@ -101,6 +179,22 @@ struct NotchView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
         .overlay(Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1), alignment: .top)
+    }
+}
+
+private struct ContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// `hidden` 1 is blurred, squashed against the top and transparent; 0 is the content as it is.
+private struct Reveal: ViewModifier {
+    let hidden: CGFloat
+    func body(content: Content) -> some View {
+        content
+            .blur(radius: 8 * hidden)
+            .scaleEffect(x: 1, y: 1 - 0.4 * hidden, anchor: .top)
+            .opacity(1 - hidden)
     }
 }
 
@@ -131,6 +225,9 @@ private struct HomeSection: View {
             recent
         }
         .onAppear { focused = true }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+            if note.object is NotchCanvas { focused = true }
+        }
     }
 
     @ViewBuilder
@@ -299,6 +396,7 @@ private struct GuideSection: View {
 
 private struct DoneSection: View {
     @ObservedObject var engine: GuidanceEngine
+    let onClose: () -> Void
     let onDone: () -> Void
 
     var body: some View {
@@ -308,7 +406,7 @@ private struct DoneSection: View {
                     .font(.system(size: 21, weight: .bold))
                     .foregroundStyle(ZapTheme.ink)
                 Spacer()
-                CloseButton(action: onDone)
+                CloseButton(action: onClose)
             }
             Text(summary)
                 .font(.system(size: 13))
@@ -359,7 +457,7 @@ private struct HistorySection: View {
                         }
                     }
                 }
-                .frame(maxHeight: 320)
+                .frame(maxHeight: 250)
                 .fixedSize(horizontal: false, vertical: true)
             }
         }

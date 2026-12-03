@@ -101,9 +101,6 @@ final class GuidanceEngine: ObservableObject {
         currentStepIndex = 0
         isRunning = true
 
-        // Collapse the panel to the notch pill — the guide lives in the notch now.
-        NotchPanelController.expansion.expanded = false
-
         // GUARANTEE the plan's app is frontmost before step 1. The planner
         // sometimes omits the "open the app" step (it assumed WhatsApp was up
         // while the user sat in another app) — detection then runs against the
@@ -1350,11 +1347,6 @@ final class GuidanceEngine: ObservableObject {
         RecentTasks.shared.recordCompleted(task: taskName)
 
         rememberPlan()
-
-        // Reopen the panel so the completion summary is actually visible —
-        // with isRunning false and the panel collapsed, it would otherwise
-        // hide entirely.
-        NotchPanelController.expansion.expanded = true
     }
 
     // MARK: - ⌃⌥⌘N: confirm an off-target click, or re-check the step

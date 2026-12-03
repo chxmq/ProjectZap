@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Shared pieces of Zap's look: the bolt wordmark, hotkey chips, and the notch panel's shape.
+// Shared pieces of Zap's look: the bolt wordmark and hotkey chips.
 
 // Custom-drawn lightning bolt + "Zap" wordmark, plays on the brand name.
 // The bolt uses a warm amber-to-Mars gradient with a soft Mars-colored glow.
@@ -112,28 +112,5 @@ struct HotkeyChip: View {
                     .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
             )
             .help(help ?? text)
-    }
-}
-
-/// A rectangle with only its bottom corners rounded: the shape of anything hanging from the notch.
-struct BottomRoundedRectangle: Shape {
-    var radius: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - radius))
-        p.addArc(
-            center: CGPoint(x: rect.maxX - radius, y: rect.maxY - radius),
-            radius: radius, startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false
-        )
-        p.addLine(to: CGPoint(x: rect.minX + radius, y: rect.maxY))
-        p.addArc(
-            center: CGPoint(x: rect.minX + radius, y: rect.maxY - radius),
-            radius: radius, startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false
-        )
-        p.closeSubpath()
-        return p
     }
 }

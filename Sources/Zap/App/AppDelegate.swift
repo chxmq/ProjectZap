@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Every way in lands in the notch panel, which never takes focus from the app Zap reads.
         HotkeyManager.shared.register(actions: [
             .openZap: { NotchModel.shared.open() },
-            .toggleZap: { GuideModule.togglePanel() },
+            .toggleZap: { NotchController.shared.toggle() },
             .speak: {
                 NotchModel.shared.open()
                 NotchModel.shared.toggleListening()

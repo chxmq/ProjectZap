@@ -1,9 +1,8 @@
 import AppKit
 
-/// Boots the guide engine and owns the notch panel. Call `start()` once at launch.
+/// Boots the guide engine and the notch. Call `start()` once at launch.
 @MainActor
 enum GuideModule {
-    private static var notchPanel: NotchPanelController?
     private static var onboarding: OnboardingWindowController?
     private static var started = false
 
@@ -14,22 +13,7 @@ enum GuideModule {
         TargetAppTracker.shared.start()
         MicHandler.shared.requestPermission()
         registerKeys()
-    }
-
-    /// The notch panel, open and ready for a request.
-    static func showGuide() {
-        if notchPanel == nil { notchPanel = NotchPanelController() }
-        notchPanel?.expand()
-    }
-
-    static func togglePanel() {
-        if notchPanel == nil { notchPanel = NotchPanelController() }
-        notchPanel?.toggle()
-    }
-
-    static func showPanel() {
-        if notchPanel == nil { notchPanel = NotchPanelController() }
-        notchPanel?.show()
+        _ = NotchController.shared
     }
 
     static func showOnboarding() {
@@ -42,7 +26,6 @@ enum GuideModule {
         let task = task.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !task.isEmpty else { return }
         if GuidanceEngine.shared.isRunning { GuidanceEngine.shared.stopGuidance() }
-        showPanel()
         OverlayWindowController.shared.showBanner("Planning: “\(task)”…")
         do {
             let plan = try await GuideClient.shared.generatePlan(
@@ -54,7 +37,7 @@ enum GuideModule {
             let choices = options.isEmpty ? "" : " (\(options.joined(separator: " / ")))"
             OverlayWindowController.shared.showBanner("One question first: \(prompt)\(choices)", autoDismissAfter: 12)
             Speaker.shared.speak(prompt)
-            showGuide()
+            NotchController.shared.summon()
         } catch {
             OverlayWindowController.shared.showBanner("I couldn't plan that: \(error.localizedDescription)", autoDismissAfter: 10)
             Speaker.shared.speak("Sorry, I couldn't plan that.")

@@ -44,7 +44,7 @@ final class NotchModel: ObservableObject {
     /// Opens the panel, ready to type.
     func open(_ page: Page = .home) {
         self.page = page
-        GuideModule.showGuide()
+        NotchController.shared.summon()
     }
 
     func submit(_ raw: String? = nil) async {
