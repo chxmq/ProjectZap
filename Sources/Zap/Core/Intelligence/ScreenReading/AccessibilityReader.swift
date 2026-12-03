@@ -183,8 +183,14 @@ enum AccessibilityReader {
     /// perfect coordinates rather than relying on the model to guess.
     static func collectInteractableElements(on screen: NSScreen, maxCount: Int = 40) -> [UIElementInfo] {
         guard PermissionChecker.isAccessibilityTrusted else { return [] }
-        guard let focusedEl = copyFocusedElement() else { return [] }
-        let root = copyWindow(of: focusedEl) ?? focusedEl
+        // Keyboard focus is Zap's while the student types in its non-activating panel, so ask the app underneath.
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return [] }
+        var window: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(app.processIdentifier),
+                                            kAXFocusedWindowAttribute as CFString, &window) == .success,
+              let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return [] }
+        let root = window as! AXUIElement
         var results: [UIElementInfo] = []
         let deadline = Date().addingTimeInterval(0.3)
         collectElements(from: root, into: &results, depth: 0, deadline: deadline, maxCount: maxCount, screen: screen)

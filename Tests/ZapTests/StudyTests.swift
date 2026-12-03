@@ -39,6 +39,69 @@ final class StudyTests: XCTestCase {
         XCTAssertEqual(try StudyTutor.decode(Diagnosis.self, from: text).item_ids, [3])
     }
 
+    func testReplyPromptKeepsHistoryScreenAndWithholdsTheAnswerUnlessAsked() {
+        let found = Diagnosis(item_ids: [1], confidence: 1, topic: "t", question: "q", nudge: "n")
+        let prompt = StudyTutor.replyPrompt("but why?", diagnosis: found,
+                                            thread: [Turn(student: "earlier point", tutor: "earlier answer")],
+                                            items: [ScreenItem(id: 1, text: "line on screen now", rect: .zero)])
+        for part in ["earlier point", "earlier answer", "but why?", "1| line on screen now", "Do NOT state the fix"] {
+            XCTAssertTrue(prompt.contains(part), part)
+        }
+    }
+
+    func testTutorReplyDecodes() throws {
+        let text = "{\"reply\":\"r\",\"solved\":true,\"gave_answer\":false,\"item_ids\":[]}"
+        XCTAssertTrue(try StudyTutor.decode(TutorReply.self, from: text).solved)
+    }
+
+    func testWeakTopicsGroupAndRankRepeats() {
+        func doubt(_ topic: String, rung: Int = 1) -> Doubt {
+            var d = Doubt(app: "a", topic: topic, question: "q", nudge: "n")
+            d.rung = rung
+            return d
+        }
+        let weak = DoubtStore.weakTopics([doubt("Recursion", rung: 3), doubt("loop bounds"), doubt("Loop bounds", rung: 3), doubt("Seen once")])
+        XCTAssertEqual(weak, [WeakTopic(topic: "loop bounds", count: 2, solutions: 1),
+                              WeakTopic(topic: "Recursion", count: 1, solutions: 1)])
+    }
+
+    @MainActor
+    func testReadAloudLanguageFollowsTheScript() {
+        XCTAssertEqual(ContextPipeline.detectLanguageFromText("ಈ ಸಾಲನ್ನು ನೋಡಿ", fallback: "en-IN"), "kn-IN")
+        XCTAssertEqual(ContextPipeline.detectLanguageFromText("इस लाइन को देखो", fallback: "en-IN"), "hi-IN")
+        XCTAssertEqual(ContextPipeline.detectLanguageFromText("Look at this line", fallback: "en-IN"), "en-IN")
+    }
+
+    func testDebugKeyFileRoundTripsAndIsPrivate() throws {
+        let real = KeychainHelper.file
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        KeychainHelper.file = folder.appendingPathComponent("keys.json")
+        defer { KeychainHelper.file = real; try? FileManager.default.removeItem(at: folder) }
+        try KeychainHelper.set("one", for: "a")
+        try KeychainHelper.set("two", for: "b")
+        try KeychainHelper.delete("a")
+        XCTAssertNil(KeychainHelper.get("a"))
+        XCTAssertEqual(KeychainHelper.get("b"), "two")
+        let mode = try FileManager.default.attributesOfItem(atPath: KeychainHelper.file.path)[.posixPermissions] as? Int
+        XCTAssertEqual(mode, 0o600)
+        try Data("not json".utf8).write(to: KeychainHelper.file)
+        XCTAssertThrowsError(try KeychainHelper.set("three", for: "c"))
+    }
+
+    func testSpokenNextStepMatchesTheState() {
+        XCTAssertTrue(StudySession.nextStep(solved: true, boxed: true).contains("Next doubt"))
+        XCTAssertTrue(StudySession.nextStep(solved: false, boxed: true).contains("orange box"))
+        XCTAssertFalse(StudySession.nextStep(solved: false, boxed: false).contains("orange box"))
+        XCTAssertFalse(StudySession.nextStep(solved: false, boxed: false, direct: true).contains("check it"))
+    }
+
+    func testOnlyABareHelloCountsAsAGreeting() {
+        for text in ["hi", "Hello!", "hey there", "hi zap"] { XCTAssertTrue(StudySession.isGreeting(text), text) }
+        for text in ["", "hi how do I shut down", "history of Rome", "hey why does this loop fail"] {
+            XCTAssertFalse(StudySession.isGreeting(text), text)
+        }
+    }
+
     func testCropStaysInsideDisplay() {
         let area = DoubtStore.cropArea(around: CGRect(x: 1990, y: 490, width: 10, height: 10), in: display)
         XCTAssertTrue(display.contains(area))

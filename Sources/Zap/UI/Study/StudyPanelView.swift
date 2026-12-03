@@ -12,7 +12,7 @@ struct StudyPanelView: View {
             header
             askRow
             if session.phase == .reading || session.phase == .thinking {
-                progress(session.phase == .reading ? "Reading your screen…" : "Finding where you're stuck…")
+                progress(session.phase == .reading ? "Reading your screen…" : "Working out a hint…")
             }
             if let d = session.diagnosis { ladder(d) }
             if let status = session.status {
@@ -35,9 +35,9 @@ struct StudyPanelView: View {
     private var header: some View {
         HStack(spacing: 10) {
             Image(systemName: "bolt.fill").foregroundStyle(ZapTheme.marsGradient)
-            Text("ZAP Study").font(.system(size: 15, weight: .bold)).foregroundStyle(ZapTheme.ink)
+            Text("Zap").font(.system(size: 15, weight: .bold)).foregroundStyle(ZapTheme.ink)
             Spacer()
-            icon(session.speak ? "speaker.wave.2.fill" : "speaker.slash", "Read hints aloud") { session.speak.toggle() }
+            icon(session.speak ? "speaker.wave.2.fill" : "speaker.slash", "Sounds and spoken guidance") { session.speak.toggle() }
             icon("rectangle.stack", "Revision log", action: onRevision)
             icon("gearshape", "Settings", action: onSettings)
             icon("xmark", "Close", action: onClose)
@@ -46,7 +46,7 @@ struct StudyPanelView: View {
 
     private var askRow: some View {
         HStack(spacing: 8) {
-            TextField("What are you stuck on? (or just press Return)", text: $session.doubt)
+            TextField("What do you want to learn? (or just press Return)", text: $session.doubt)
                 .textFieldStyle(.plain)
                 .focused($typing)
                 .font(.system(size: 13))
@@ -65,28 +65,34 @@ struct StudyPanelView: View {
     @ViewBuilder
     private func ladder(_ d: Diagnosis) -> some View {
         Text(d.topic.uppercased()).font(.system(size: 11, weight: .semibold)).kerning(1).foregroundStyle(ZapTheme.amber)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                card("1 · Nudge", d.nudge)
-                if let concept = session.concept { card("2 · Concept", concept) }
-                if let solution = session.solution { card("3 · Solution", solution) }
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    card(d.direct == true ? "Answer" : "Hint", d.nudge)
+                    ForEach(session.thread) { turn in
+                        VStack(spacing: 10) {
+                            card("You", turn.student)
+                            card("Tutor", turn.tutor)
+                        }
+                        .id(turn.id)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .onChange(of: session.thread.count) {
+                if let last = session.thread.last { withAnimation { scroll.scrollTo(last.id, anchor: .top) } }
+            }
         }
         if session.busy { progress("Working…") }
-        if !session.solved {
-            HStack {
-                if session.concept == nil {
-                    Button("Explain the concept") { Task { await session.reveal(.concept) } }
-                } else if session.solution == nil {
-                    Button("Show solution") { Task { await session.reveal(.solution) } }
-                }
-                Spacer()
-                Button("Check my fix") { Task { await session.checkFix() } }
-                    .buttonStyle(.borderedProminent).tint(ZapTheme.mars)
-            }
+        TextField("Chat: ask for the idea or answer, or say “check it”", text: $session.replyText)
+            .textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .foregroundStyle(ZapTheme.ink)
+            .padding(10)
+            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            .onSubmit { Task { await session.sendReply() } }
             .disabled(session.busy)
-        } else {
+        if session.solved {
             Button("Next doubt") { session.reset(); typing = true }
                 .buttonStyle(.borderedProminent).tint(ZapTheme.mars)
         }

@@ -371,8 +371,8 @@ final class ContextPipeline: ObservableObject {
 
     /// Auto-detect language from transcript text based on Unicode script ranges.
     /// Falls back to the user's configured sarvamLanguage setting.
-    static func detectLanguageFromText(_ text: String) -> String {
-        let configured = AppSettings.shared.sarvamLanguage.trimmingCharacters(in: .whitespacesAndNewlines)
+    static func detectLanguageFromText(_ text: String, fallback: String? = nil) -> String {
+        let configured = (fallback ?? AppSettings.shared.sarvamLanguage).trimmingCharacters(in: .whitespacesAndNewlines)
 
         var devanagari = 0
         var bengali = 0
