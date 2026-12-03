@@ -3,11 +3,11 @@ import AppKit
 /// Opening an app (or the Trash) is a solved problem the OS already answers —
 /// `NSWorkspace` launches anything by name or URL. Pointing a vision model at a
 /// Dock icon is strictly harder AND less reliable: Dock icons carry no text, so
-/// OCR is useless, YOLO sees a generic glyph, and the icon's name is localized
-/// ("Bin" vs "Trash"). Detection effort belongs on the elements that genuinely
-/// need it — unlabelled controls INSIDE an app.
+/// OCR is useless, and the icon's name is localized ("Bin" vs "Trash").
+/// Detection effort belongs on the elements that genuinely need it —
+/// unlabelled controls INSIDE an app.
 ///
-/// So: when a step is really "open <thing>", Waylo opens it and moves on.
+/// So: when a step is really "open <thing>", Zap opens it and moves on.
 enum AppLauncher {
 
     enum Target {

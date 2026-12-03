@@ -7,9 +7,9 @@ import AVFoundation
 /// Microphone (TCC) access. We request both up front, report partial results so
 /// a transcript survives even if no "final" arrives, and log every stage so the
 /// "empty transcript" failure mode is debuggable.
-final class MicHandler: NSObject, SFSpeechRecognizerDelegate {
+final class MicHandler {
 
-    /// Words users commonly say to Waylo — supplied as `contextualStrings` so the
+    /// Words users commonly say to Zap — supplied as `contextualStrings` so the
     /// recognizer biases toward them (big accuracy win for short domain words).
     static let vocabulary: [String] = [
         // formatting
@@ -25,7 +25,7 @@ final class MicHandler: NSObject, SFSpeechRecognizerDelegate {
         "Pages", "Numbers", "Keynote", "Safari", "Mail", "Notes", "Reminders",
         "Calendar", "Messages", "Photos", "Finder", "System Settings", "Spotify",
         "Preview", "Contacts", "Maps", "Music", "Dark Mode", "Wi-Fi", "Bluetooth",
-        // control words for the follow-up loop
+        // control words for a running guide
         "done", "finished", "next", "back", "repeat", "stop", "yes", "no",
         "that's wrong", "wrong spot", "make it bigger", "make it bold",
     ]
@@ -51,9 +51,7 @@ final class MicHandler: NSObject, SFSpeechRecognizerDelegate {
     /// True while a hold-to-talk capture is running (no fixed 6s window).
     private var pushToTalkActive = false
 
-    override private init() {
-        super.init()
-    }
+    private init() {}
 
     /// Request BOTH speech recognition and microphone authorization up front.
     func requestPermission() {
@@ -100,7 +98,7 @@ final class MicHandler: NSObject, SFSpeechRecognizerDelegate {
         let session = sessionID
         pushToTalkActive = pushToTalk
 
-        // Pick up a language change made in the panel since the last listen.
+        // Pick up a language change since the last listen.
         let pref = LanguagePreference.current
         if pref != recognizerLanguage {
             recognizerLanguage = pref
@@ -140,7 +138,7 @@ final class MicHandler: NSObject, SFSpeechRecognizerDelegate {
         // back to on-device automatically when offline.
         request.requiresOnDeviceRecognition = false
         request.taskHint = .dictation
-        // Bias recognition toward the words users actually say to Waylo, so
+        // Bias recognition toward the words users actually say to Zap, so
         // "italic", "bigger", "Pages" etc. are far less likely to be mis-heard.
         request.contextualStrings = MicHandler.vocabulary
         if #available(macOS 13.0, *) { request.addsPunctuation = false }

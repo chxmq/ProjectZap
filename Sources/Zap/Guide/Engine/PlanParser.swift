@@ -1,6 +1,6 @@
 import Foundation
 
-/// Decodes the JSON step plan returned by the backend.
+/// Decodes the JSON step plan returned by Gemini.
 /// Tolerant of minor variations (markdown fences, missing `app`, string indices).
 enum PlanParser {
     static func parsePlan(from data: Data, fallbackTask: String) throws -> GuidePlan {
@@ -9,7 +9,7 @@ enum PlanParser {
             return plan
         }
 
-        // The backend may wrap JSON in markdown fences or return loosely typed
+        // The model may wrap JSON in markdown fences or return loosely typed
         // values. Normalise and re-parse manually.
         guard let raw = String(data: data, encoding: .utf8) else {
             throw APIError.decodingError
@@ -24,8 +24,6 @@ enum PlanParser {
         let task = (object["task"] as? String) ?? fallbackTask
         let app = (object["app"] as? String) ?? (object["appName"] as? String) ?? "Unknown"
 
-        // Steps may be at the root ("steps") or, on the existing mobile backend,
-        // wrapped in a success envelope with the same key.
         let rawSteps = (object["steps"] as? [[String: Any]]) ?? []
 
         let steps: [Step] = rawSteps.enumerated().compactMap { offset, dict in
@@ -33,7 +31,7 @@ enum PlanParser {
         }
 
         guard !steps.isEmpty else { throw APIError.decodingError }
-        return GuidePlan(task: task, app: app, steps: steps, demo: (object["demo"] as? Bool) ?? false)
+        return GuidePlan(task: task, app: app, steps: steps)
     }
 
     /// Builds a Step from a loosely-typed dictionary (shared by plan + replan).
@@ -95,7 +93,7 @@ enum PlanParser {
         )
     }
 
-    /// Parses a /recover response: a corrected label/instruction and/or a
+    /// Parses a recovery response: a corrected label/instruction and/or a
     /// replan (new steps from the current point onward).
     static func parseRecover(from data: Data) -> RecoverResult {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {

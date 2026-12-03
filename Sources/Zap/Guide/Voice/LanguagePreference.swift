@@ -2,32 +2,17 @@ import Foundation
 import Speech
 import AVFoundation
 
-/// The user's spoken-language preference. Drives BOTH speech recognition
-/// (MicHandler) and TTS (Speaker). Plan instructions arrive already localized
-/// from the backend (its langdetect reads the task text), so once the user
-/// speaks Hindi, the whole loop is Hindi: STT → plan → spoken steps.
-enum LanguagePreference: String, CaseIterable {
+/// The user's saved spoken-language preference (English by default). Drives
+/// speech recognition (MicHandler), TTS (Speaker) and the guide's own phrases (L10n).
+enum LanguagePreference: String {
     case english = "en-US"
     case hindi = "hi-IN"
     case punjabi = "pa-IN"
 
-    static let defaultsKey = "waylo.speechLanguage"
+    private static let defaultsKey = "waylo.speechLanguage"
 
     static var current: LanguagePreference {
-        get {
-            LanguagePreference(rawValue: UserDefaults.standard.string(forKey: defaultsKey) ?? "") ?? .english
-        }
-        set {
-            UserDefaults.standard.set(newValue.rawValue, forKey: defaultsKey)
-        }
-    }
-
-    var displayName: String {
-        switch self {
-        case .english: return "English"
-        case .hindi: return "हिन्दी"
-        case .punjabi: return "ਪੰਜਾਬੀ"
-        }
+        LanguagePreference(rawValue: UserDefaults.standard.string(forKey: defaultsKey) ?? "") ?? .english
     }
 
     /// A recognizer for this language, falling back to en-US when the OS has
@@ -47,7 +32,7 @@ enum LanguagePreference: String, CaseIterable {
     /// TTS voice — picks the HIGHEST-QUALITY installed voice for this language
     /// (premium > enhanced > default). The default compact voices sound
     /// robotic / wrong-accented, especially for Hindi; a premium Siri voice is
-    /// far better but must be downloaded by the user (see `voiceQualityHint`).
+    /// far better but must be downloaded by the user.
     /// nil lets AVSpeech fall back to the system default.
     /// Resolved voice per language, cached (enumerating speechVoices() on every
     /// spoken step was wasteful and flooded the log).

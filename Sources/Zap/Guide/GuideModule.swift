@@ -48,7 +48,7 @@ enum GuideModule {
         do {
             let plan = try await GuideClient.shared.generatePlan(
                 task: task, screenContext: ScreenContextBuilder.build(),
-                sessionContext: SkillSession.shared.contextForPlan())
+                sessionContext: RecentTasks.shared.contextForPlan())
             OverlayWindowController.shared.hideDot()
             GuidanceEngine.shared.startGuidance(plan: plan)
         } catch let APIError.clarify(prompt, options) {

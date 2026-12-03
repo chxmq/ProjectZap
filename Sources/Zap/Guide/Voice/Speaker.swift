@@ -2,15 +2,12 @@ import AVFoundation
 
 /// Reads guide steps aloud with the best installed voice for the learner's language.
 /// "Speak answers and steps aloud" in Settings → Overlay turns it off.
-final class Speaker: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
+final class Speaker: @unchecked Sendable {
     static let shared = Speaker()
 
     private let synthesizer = AVSpeechSynthesizer()
 
-    override private init() {
-        super.init()
-        synthesizer.delegate = self
-    }
+    private init() {}
 
     func speak(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -26,8 +23,6 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable 
     func stop() {
         synthesizer.stopSpeaking(at: .immediate)
     }
-
-    var isSpeaking: Bool { synthesizer.isSpeaking }
 
     private static var voiceCache: [String: AVSpeechSynthesisVoice] = [:]
     static func bestVoice(forLanguage language: String) -> AVSpeechSynthesisVoice? {

@@ -10,7 +10,7 @@ enum StepAction: String, Codable {
 
 /// The visual nature of the target — drives which detection layers run.
 /// `.text`  → AX tree + Apple Vision OCR (words on screen).
-/// `.icon`  → AX (by description/tooltip) + YOLO + Nova (graphical icons/logos).
+/// `.icon`  → AX (by description/tooltip) + learned icons + Gemini vision (graphical icons/logos).
 enum StepTargetType: String, Codable {
     case text
     case icon
@@ -40,12 +40,12 @@ struct Step: Codable, Identifiable {
     var anchorPosition: String = ""
     /// If > 0, the step advances automatically this many seconds after it's shown.
     /// Used for "do this, then I'll continue on my own" info steps (e.g. "open any
-    /// chat" in WhatsApp, where Waylo can't know which chat you'll pick).
+    /// chat" in WhatsApp, where the guide can't know which chat you'll pick).
     var autoAdvanceSeconds: Double = 0
     /// When true, the step's instruction is shown silently (not spoken aloud).
     /// Used for pure-wait steps like the Photo Booth countdown.
     var silent: Bool = false
-    /// When true (info steps), Waylo just speaks the instruction and advances as
+    /// When true (info steps), the guide just speaks the instruction and advances as
     /// soon as it senses ANY click — used when it can't reliably point (e.g. the
     /// Google result link) but the user can click it themselves.
     var advanceOnAnyClick: Bool = false
@@ -56,7 +56,7 @@ struct Step: Codable, Identifiable {
     /// first run — no vision, no learning. "" when unknown/not applicable.
     var accessibleName: String = ""
     /// URL-GATED navigation. When set (e.g. "leetcode.com"), this step doesn't
-    /// point at anything — Waylo speaks how to get there ("click the address bar,
+    /// point at anything — the guide speaks how to get there ("click the address bar,
     /// type leetcode.com, press Enter — or open it from your bookmarks") and then
     /// just WATCHES the browser's URL, auto-advancing the moment it matches. Robust
     /// to HOW the user navigates (typing, bookmark, history, autocomplete); no
@@ -74,12 +74,9 @@ struct Step: Codable, Identifiable {
     }
 }
 
-/// A full plan returned by the backend for a given task.
+/// A full plan for a given task, from Gemini or remembered on this Mac.
 struct GuidePlan: Codable {
     let task: String
     let app: String
     let steps: [Step]
-    /// True for hardcoded demo plans — these are LOCKED so mid-run corrections
-    /// only relabel/re-point a step and never replan (rewrite remaining steps).
-    var demo: Bool = false
 }

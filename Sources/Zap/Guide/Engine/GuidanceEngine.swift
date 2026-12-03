@@ -9,54 +9,29 @@ enum GuidanceState {
     case locating   // taking a screenshot / asking the vision model
     case showing    // dot is on screen, waiting for the user to press Next
     case manual     // couldn't locate; user does it themselves then presses Next
-    case paused
     case complete
 }
 
-/// The orchestrator. Walks through steps one at a time. For each step it shows a
-/// screenshot to the vision model (POINT-style), places the red dot at the exact
-/// coordinates the model returns, speaks the instruction, and then waits for the
-/// user to press Next (button or global hotkey) before advancing.
+/// The orchestrator. Walks through a plan one step at a time: locates each step's
+/// target on screen, highlights it, speaks the instruction, and advances when the
+/// user clicks it (or presses the step's key, or Next). It never clicks for the user.
 @MainActor
 final class GuidanceEngine: ObservableObject {
     static let shared = GuidanceEngine()
 
     @Published var isRunning = false
     @Published var state: GuidanceState = .idle
-    /// Teach (point, the user clicks & learns) vs assist (Waylo clicks) vs agent
-    /// (Waylo does the whole task). Persisted across launches.
-    /// DEFAULT IS TEACH: Waylo's mission is teaching people to do things
-    /// themselves, so it points and guides while the USER clicks — but it still
-    /// auto-handles the plumbing (launching apps) where a dot would be pointless.
     @Published var currentStepIndex = 0
     @Published var stepCount = 0
     @Published var currentInstruction = ""
     @Published var statusMessage = ""
-    /// True while the session is waiting for the user to type/speak a follow-up
-    /// request or a clarify answer — the panel shows a text field for it.
-    @Published private(set) var awaitingInput = false
+    /// Always false; NotchView still reads it.
+    var awaitingInput: Bool { false }
 
     private var steps: [Step] = []
     private var taskName = ""
     private var planAppName = ""   // the plan's target app, so a learned plan can auto-open it
 
-    // HACKATHON (All Things Agentic): follow-up agent mode. The task runs as a
-    // normal FULL plan (fast, proven) — but the guide never dead-ends. When it
-    // completes it asks for a follow-up; each follow-up is a fresh plan that
-    // inherits this session's memory (so the user can learn a whole app across
-    // many questions), correct wrong dots by Right-⌘ voice, and finish with 1 or
-    // the End button.
-    private var followUpMode = false
-    private var awaitingFollowUp = false
-    private var followUpTrail: [String] = []     // tasks done this session — memory for follow-ups
-    private var followUpKeyMonitor: Any? = nil
-    /// Set when the agent asked a clarifying question before planning; the next
-    /// Right-⌘ voice utterance is the ANSWER, which re-plans. (task, question).
-    private var awaitingClarify: (task: String, prompt: String)? = nil
-    /// When true, the running plan is a locked demo: corrections only relabel the
-    /// current step, never replan (so the curated step sequence stays intact).
-    private var planLocked = false
-    private var debugKeyMonitor: Any?
     /// CGEventTap click observer (observe-only). NSEvent global monitors miss
     /// clicks consumed by menu/Dock tracking loops; the tap sees them all.
     private var clickObserverId: UUID?
@@ -97,8 +72,6 @@ final class GuidanceEngine: ObservableObject {
 
     /// How much help this run gives (backs off as the task is learned).
     @Published private(set) var fade: GuideFade = .full
-    /// Set before starting a guide to test the learner (Revision's "Practise it on screen").
-    var forcedFade: GuideFade?
     /// A try-first run had to point at something.
     private var helpShown = false
     /// A try-first step's target, held back until the learner waits or asks.
@@ -121,18 +94,14 @@ final class GuidanceEngine: ObservableObject {
         steps = plan.steps
         stepCount = plan.steps.count
         taskName = plan.task
-        fade = forcedFade ?? LearnerProgress.fade(afterCompletions: LearnerProgress.completions(of: plan.task))
-        forcedFade = nil
+        fade = LearnerProgress.fade(afterCompletions: LearnerProgress.completions(of: plan.task))
         helpShown = false
         if fade == .tryFirst {
             Speaker.shared.speak("You've done this before. Try it yourself first; I'll point if you need me.")
         }
         planAppName = plan.app
-        planLocked = plan.demo
         currentStepIndex = 0
         isRunning = true
-        installDebugHotkey()
-        if planLocked { DebugLogger.log("ENGINE", "plan LOCKED (demo) — corrections relabel only, no replan") }
 
         // Collapse the panel to the notch pill — the guide lives in the notch now.
         NotchPanelController.expansion.expanded = false
@@ -143,7 +112,7 @@ final class GuidanceEngine: ObservableObject {
         // WRONG app's screen and points at whatever matched there. Deterministic
         // client-side guard: resolve the app, open/focus it, settle, then start.
         let planApp = plan.app.trimmingCharacters(in: .whitespaces)
-        // Waylo OPENS the target app itself (native apps are a solved problem),
+        // Zap OPENS the target app itself (native apps are a solved problem),
         // so skip any leading "open the app" steps the planner emitted — the
         // Spotlight dance (⌘Space → type its name → Return) or a Dock click.
         // Without this, "take a photo in Photo Booth" opened Photo Booth AND
@@ -175,7 +144,7 @@ final class GuidanceEngine: ObservableObject {
     }
 
     /// The index of the first step that ACTS INSIDE the app, skipping any
-    /// leading steps that merely OPEN the target app — Waylo opens it itself.
+    /// leading steps that merely OPEN the target app — Zap opens it itself.
     /// Recognises the Spotlight open-dance (⌘Space, typing the app's name, the
     /// Return that launches it) and a Dock/"open <app>" launch. Conservative:
     /// stops at the first real in-app action and never skips the whole plan.
@@ -212,10 +181,8 @@ final class GuidanceEngine: ObservableObject {
         locateToken += 1
         removeClickMonitor()
         removeKeyAdvanceMonitor()
-        removeDebugHotkey()
-        stagedStepLabels.removeAll()   // stale labels must never leak into a new run's ✓
+        stagedStepLabels.removeAll()   // stale labels must never leak into a new run's cache
         OverlayWindowController.shared.hideDot()
-        HelperButtonController.shared.hide()
         Speaker.shared.stop()
         currentTargetAX = nil
         pendingReveal = nil
@@ -227,12 +194,6 @@ final class GuidanceEngine: ObservableObject {
         statusMessage = ""
         currentInstruction = ""
         currentStepIndex = 0
-        planLocked = false
-        followUpMode = false
-        awaitingFollowUp = false
-        awaitingClarify = nil
-        awaitingInput = false
-        removeFollowUpKeyMonitor()
     }
 
     // MARK: - New-window tracking
@@ -263,9 +224,7 @@ final class GuidanceEngine: ObservableObject {
         state = .idle
         locateToken += 1
         OverlayWindowController.shared.hideDot()
-        HelperButtonController.shared.hide()
         Speaker.shared.stop()
-        removeDebugHotkey()
         removeClickMonitor()
         removeKeyAdvanceMonitor()
         currentTargetAX = nil
@@ -276,11 +235,9 @@ final class GuidanceEngine: ObservableObject {
         stepCount = 0
     }
 
-    // MARK: - Navigation (Next / Back / Pause / Re-locate)
+    // MARK: - Navigation (Next / Back / Re-locate)
 
-    /// Advance to the next step. Ignored while a locate is in flight. Allowed
-    /// from a paused guide (voice "skip"/"next step" arrives paused, because the
-    /// conversation engine pauses before listening) — symmetric with previousStep.
+    /// Advance to the next step. Ignored while a locate is in flight.
     func nextStep() {
         guard isRunning, state != .locating else { return }
         let target = currentStepIndex + 1
@@ -318,7 +275,6 @@ final class GuidanceEngine: ObservableObject {
         currentStepIndex = index
         currentInstruction = step.instruction
         statusMessage = "Step \(index + 1) of \(steps.count)"
-        HelperButtonController.shared.hide()
         removeClickMonitor()
         removeKeyAdvanceMonitor()
         currentTargetAX = nil
@@ -432,7 +388,7 @@ final class GuidanceEngine: ObservableObject {
 
     /// Present a user-choice step WITHOUT running detection: show the
     /// instruction, drop no dot (there is no single right target), and advance
-    /// on any click. Keeps Waylo from confidently pointing at the wrong item.
+    /// on any click. Keeps the guide from confidently pointing at the wrong item.
     private func presentUserChoiceStep(_ step: Step) {
         locateToken += 1
         removeClickMonitor()
@@ -450,16 +406,14 @@ final class GuidanceEngine: ObservableObject {
 
     /// Opening an app or the Trash is the "plumbing" of a task, not a skill worth
     /// teaching — and a Dock icon is textless, so pointing a dot at it is exactly
-    /// the awkward, error-prone case. So in EVERY mode (teach included) we just
-    /// open it via NSWorkspace and move straight to the first real in-app step,
-    /// which teach mode then teaches. Seamless, and never a wrong Dock dot.
+    /// the awkward, error-prone case. So we just open it via NSWorkspace and move
+    /// straight to the first real in-app step. Seamless, and never a wrong Dock dot.
     private func runLauncherStep(_ step: Step, launch: AppLauncher.Target) async {
         locateToken += 1
         let token = locateToken
         removeClickMonitor()
         currentTargetAX = nil
         pendingReveal = nil
-        HelperButtonController.shared.hide()
         OverlayWindowController.shared.hideDot()
         state = .showing
 
@@ -555,7 +509,7 @@ final class GuidanceEngine: ObservableObject {
         }
     }
 
-    /// Advances when Waylo senses ANY left-click (used for steps it can't point to
+    /// Advances on ANY left-click (used for steps the guide can't point to
     /// but the user can click themselves, e.g. a search result). After the click it
     /// waits `bufferSeconds` so the next screen can load before the next prompt.
     private func installAnyClickAdvance(forStep stepIndex: Int, bufferSeconds: Double) {
@@ -564,7 +518,7 @@ final class GuidanceEngine: ObservableObject {
             Task { @MainActor in
                 guard let self = self, self.isRunning, self.state == .showing,
                       self.currentStepIndex == stepIndex,
-                      !self.clickIsOnWayloUI(axPoint) else { return }
+                      !self.clickIsOnZapUI(axPoint) else { return }
                 self.removeClickMonitor()
                 DebugLogger.log("ENGINE", "any-click sensed → advancing step \(stepIndex + 1) after \(bufferSeconds)s buffer")
                 self.snapshotWindows()
@@ -579,13 +533,10 @@ final class GuidanceEngine: ObservableObject {
     /// The "never wrong, always learning" safety net. When EVERY layer misses we
     /// describe the target in words and ask the user to click it. That click is
     /// ground truth — so unlike `installAnyClickAdvance` (which just advances),
-    /// this LEARNS from it: caches the clicked control's label, remembers the icon
-    /// pixels + location, and uploads it to the fleet dataset. Next time (for this
-    /// user AND everyone) Waylo points at it exactly. A total miss becomes a
-    /// permanent lesson — the same self-improving loop as a correction, but for
-    /// the case where we had nothing at all. Advances on any click regardless, so
-    /// the user is never stuck; only learns when the click stayed in the app and
-    /// landed on a real element.
+    /// this LEARNS from it: caches the clicked control's label and remembers the
+    /// icon pixels + location, so next time the guide points at it exactly.
+    /// Advances on any click regardless, so the user is never stuck; only learns
+    /// when the click stayed in the app and landed on a real element.
     private func installDescribeClickAdvance(forStep stepIndex: Int, bufferSeconds: Double) {
         removeClickMonitor()
         let appBefore = TargetAppTracker.shared.targetName
@@ -593,7 +544,7 @@ final class GuidanceEngine: ObservableObject {
             Task { @MainActor in
                 guard let self = self, self.isRunning, self.state == .showing,
                       self.currentStepIndex == stepIndex,
-                      !self.clickIsOnWayloUI(axPoint) else { return }
+                      !self.clickIsOnZapUI(axPoint) else { return }
                 self.removeClickMonitor()
 
                 // Learn ONLY when the click stayed in the target app (a click into
@@ -602,7 +553,6 @@ final class GuidanceEngine: ObservableObject {
                     let step = self.steps[stepIndex]
                     let appName = TargetAppTracker.shared.targetName
                     let element = AXTreeReader.shared.elementAt(axPoint: axPoint)
-                    let clickedLabel = element.map { $0.title.isEmpty ? $0.description : $0.title } ?? ""
                     // HARVEST GUARD: cache the clicked control's label ONLY if it's
                     // a real, control-like label; else fall back to the planner's
                     // accessibleName (already clean). Either lets a future run
@@ -614,15 +564,9 @@ final class GuidanceEngine: ObservableObject {
                                                          stepDescription: step.labelCacheKey,
                                                          axLabel: learned)
                     }
-                    // Textless icon → remember its PIXELS + LOCATION + fleet upload.
+                    // Textless icon → remember its PIXELS + LOCATION.
                     if step.targetType == .icon || step.targetLabel.isEmpty {
                         self.learnIconPixels(at: axPoint, step: step, element: element)
-                    }
-                    var corrected: [String: Any] = ["x": Int(axPoint.x), "y": Int(axPoint.y)]
-                    if let el = element {
-                        corrected["text"] = clickedLabel
-                        corrected["bounds"] = ["x": Int(el.frame.minX), "y": Int(el.frame.minY),
-                                               "w": Int(el.frame.width), "h": Int(el.frame.height)]
                     }
                 }
 
@@ -636,10 +580,10 @@ final class GuidanceEngine: ObservableObject {
         }
     }
 
-    /// True when the click landed on one of Waylo's own interactive windows
+    /// True when the click landed on one of Zap's own interactive windows
     /// (the notch panel). The event tap sees ALL clicks — including ours —
-    /// unlike the old NSEvent global monitor which excluded our app.
-    private func clickIsOnWayloUI(_ axPoint: CGPoint) -> Bool {
+    /// unlike an NSEvent global monitor, which excludes our app.
+    private func clickIsOnZapUI(_ axPoint: CGPoint) -> Bool {
         let cocoa = ScreenCoordinates.axToCocoa(axPoint)
         return NSApp.windows.contains {
             $0.isVisible && !$0.ignoresMouseEvents && $0.frame.contains(cocoa)
@@ -647,7 +591,7 @@ final class GuidanceEngine: ObservableObject {
     }
 
     /// Auto-advances the current info step after `seconds`, unless the user has
-    /// moved on / corrected / paused in the meantime (guarded by the locate token).
+    /// moved on or corrected in the meantime (guarded by the locate token).
     private func scheduleAutoAdvance(after seconds: Double, forStep stepIndex: Int) {
         let token = locateToken
         DebugLogger.log("ENGINE", "auto-advance armed: \(seconds)s for step \(stepIndex + 1)")
@@ -671,7 +615,8 @@ final class GuidanceEngine: ObservableObject {
         }
     }
 
-    /// Layered locating: capture screen → OCR → YOLO → AX → Nova → dot.
+    /// Layered locating: capture screen → CoordinateResolver (AX, OCR, learned
+    /// memories, Gemini vision) → highlight or dot, else recovery or a description.
     private func locateAndShow(step: Step) async {
         locateToken += 1
         let token = locateToken
@@ -692,7 +637,7 @@ final class GuidanceEngine: ObservableObject {
             return
         }
 
-        // Capture the active display (excludes Waylo's own windows).
+        // Capture the active display (excludes Zap's own windows).
         guard let firstCapture = await ScreenCapturer.shared.captureActiveScreen() else {
             NSLog("[Zap] locate: captureActiveScreen returned nil")
             guard token == locateToken, isRunning else { return }
@@ -744,8 +689,8 @@ final class GuidanceEngine: ObservableObject {
         // a window appearing) so the AX tree / screenshot are momentarily stale.
         // The retry is LOCAL-ONLY (AX + OCR): if the target became visible after
         // the animation, those fast layers catch it in ~0.5s. Re-running the
-        // slow YOLO+Nova (≈13s each) a second time on a now-stable screen almost
-        // never succeeds and used to DOUBLE the wait before the describe/recover
+        // slow vision layer a second time on a now-stable screen almost never
+        // succeeds and would DOUBLE the wait before the describe/recover
         // fallback. So a genuine vision miss goes straight to recovery.
         if resolution == nil {
             DebugLogger.log("ENGINE", "RETRY (local-only) after 400ms (step \(currentStepIndex + 1)) — layers missed")
@@ -819,7 +764,7 @@ final class GuidanceEngine: ObservableObject {
 
             // Several confident, distinct matches — never guess. Show numbered
             // badges on all of them and let the user click the right one (or
-            // auto-resolve if the fleet already picked this step before).
+            // auto-resolve if the user already picked for this step before).
             if !resolution.alternates.isEmpty {
                 await PickMemory.shared.prefetch(app: TargetAppTracker.shared.targetName, stepKey: step.labelCacheKey)
                 guard token == locateToken, isRunning else { return }
@@ -845,12 +790,12 @@ final class GuidanceEngine: ObservableObject {
 
         // Before giving up, self-heal. RECOVERY runs FIRST: the most common
         // failure is a planner label that differs from the visible one (step
-        // says "Empty Trash", the real button is "Empty") — /recover relabels
+        // says "Empty Trash", the real button is "Empty") — recovery relabels
         // that in ~2s. The old order sent the user scrolling for ~18s even
         // when the element was already on screen under a different name.
         guard token == locateToken, isRunning else { return }
         // Recovery (attemptRecovery) already triggers scroll assist itself when
-        // the /recover model says the element is genuinely off-screen (it
+        // the recovery model says the element is genuinely off-screen (it
         // returns a scrollDirection). We do NOT scroll-assist as a blind
         // fallback just because a scroll area exists — the element is usually
         // on screen and simply unnamed, and a pointless scroll prompt is worse
@@ -882,7 +827,7 @@ final class GuidanceEngine: ObservableObject {
         Speaker.shared.speak(spoken)
         DebugLogger.log("DESCRIBE", "not confident — describing instead of guessing: '\(what)'")
         // Advance when the user clicks the thing themselves — AND learn from that
-        // click so next time (for everyone) Waylo points at it exactly.
+        // click so next time the guide points at it exactly.
         installDescribeClickAdvance(forStep: currentStepIndex, bufferSeconds: 2.0)
         // …or when they press ⌃⌥⌘N to say "found it, continue".
         installManualAdvanceHotkey(forStep: currentStepIndex)
@@ -1053,12 +998,12 @@ final class GuidanceEngine: ObservableObject {
             return
         }
 
-        // JUDGE MODE: instead of asking the user to pick among 2–3 look-alikes,
-        // let Gemini CHOOSE (Set-of-Mark). We stamp numbered badges on the REAL
-        // candidate points and ask which is the target — a reliable multiple-
-        // choice, and the dot lands on a real element's exact centre. Only in
-        // max-accuracy mode (extra Gemini call); falls back to badges on any miss.
-        if GuideConfig.maxAccuracy, all.count >= 2 {
+        // Instead of asking the user to pick among 2–3 look-alikes, let Gemini
+        // CHOOSE (Set-of-Mark). We stamp numbered badges on the REAL candidate
+        // points and ask which is the target — a reliable multiple-choice, and
+        // the dot lands on a real element's exact centre. Falls back to badges
+        // on any miss.
+        if all.count >= 2 {
             let token = locateToken
             if let capture = await ScreenCapturer.shared.captureActiveScreen(),
                let annotated = CandidateStamp.stamp(points: all, on: capture.image, screen: capture.screen) {
@@ -1069,7 +1014,7 @@ final class GuidanceEngine: ObservableObject {
                 guard token == locateToken, isRunning else { return }
                 if id >= 1, id <= all.count {
                     let chosen = all[id - 1]
-                    DebugLogger.log("ENGINE", "JUDGE disambiguation: Gemini picked candidate #\(id) at (\(Int(chosen.x)),\(Int(chosen.y))) — precise dot, no badges")
+                    DebugLogger.log("ENGINE", "set-of-mark pick: Gemini picked candidate #\(id) at (\(Int(chosen.x)),\(Int(chosen.y))) — precise dot, no badges")
                     currentTargetAX = chosen
                     OverlayWindowController.shared.showDot(at: chosen, caption: currentInstruction)
                     statusMessage = "Step \(currentStepIndex + 1) of \(steps.count)"
@@ -1077,7 +1022,7 @@ final class GuidanceEngine: ObservableObject {
                     installMultiClickMonitor(targets: all, forStep: currentStepIndex, stepKey: step.labelCacheKey)
                     return
                 }
-                DebugLogger.log("ENGINE", "JUDGE disambiguation: Gemini returned \(id) (no confident pick) — falling back to badges")
+                DebugLogger.log("ENGINE", "set-of-mark pick: Gemini returned \(id) (no confident pick) — falling back to badges")
             }
         }
 
@@ -1096,7 +1041,7 @@ final class GuidanceEngine: ObservableObject {
             Task { @MainActor in
                 guard let self = self, self.isRunning, self.state == .showing,
                       self.currentStepIndex == stepIndex,
-                      !self.clickIsOnWayloUI(axPoint) else { return }
+                      !self.clickIsOnZapUI(axPoint) else { return }
                 guard let hit = targets.first(where: {
                     hypot($0.x - axPoint.x, $0.y - axPoint.y) <= self.clickToleranceAX
                 }) else {
@@ -1114,7 +1059,7 @@ final class GuidanceEngine: ObservableObject {
         }
     }
 
-    /// Self-healing: screenshot → backend `/recover`. The model can correct the
+    /// Self-healing: screenshot → Gemini recovery. The model can correct the
     /// element label (then we retry OCR/AX) or replan all remaining steps.
     /// Returns true if it handled the step (showed a dot or replanned).
     private func attemptRecovery(step: Step, capture: ScreenCapturer.Capture, token: Int, userMessage: String = "") async -> Bool {
@@ -1124,9 +1069,6 @@ final class GuidanceEngine: ObservableObject {
         OverlayWindowController.shared.showLoading(at: spinnerPoint)
 
         guard let (base64, size) = ScreenCapturer.compressedJPEGBase64(capture.image) else { return false }
-
-        // Every-layer miss: report it (with the screenshot recovery is about
-        // to use anyway) so the failure set is analyzable and trainable.
 
         // Verification signal → recovery: when the previous action visibly did
         // nothing AND we now can't find this step's target, the model should
@@ -1160,16 +1102,11 @@ final class GuidanceEngine: ObservableObject {
         OverlayWindowController.shared.hideDot()
 
         // 1. Replan: replace remaining steps and continue from here.
-        //    Suppressed for locked demo plans — a correction must never rewrite
-        //    the curated step sequence; it should only re-point the current step.
-        if result.replan, !result.steps.isEmpty, !planLocked {
+        if result.replan, !result.steps.isEmpty {
             print("[Engine] replanning \(result.steps.count) steps from index \(currentStepIndex)")
             replacePlan(from: currentStepIndex, with: result.steps)
             await executeStep(index: currentStepIndex)
             return true
-        }
-        if result.replan, planLocked {
-            DebugLogger.log("ENGINE", "replan IGNORED (plan locked) — will relabel current step instead")
         }
 
         // 2. Scroll assist: the element is off-screen but would appear on scroll.
@@ -1189,16 +1126,9 @@ final class GuidanceEngine: ObservableObject {
             return true
         }
 
-        // 2. Relabel: retry the resolver with the model's corrected label. For a
-        //    locked demo plan, if the model gave no clean label, fall back to the
-        //    user's own spoken words as the target hint (Nova handles a
-        //    natural-language target), so a correction always re-points the dot.
-        var relabel = result.visibleLabel
-        if relabel.isEmpty, planLocked, !userMessage.isEmpty {
-            relabel = userMessage
-            DebugLogger.log("ENGINE", "locked plan: using spoken correction as target hint → '\(relabel)'")
-        }
-        // GARBAGE GUARD: /recover reads OCR context and occasionally echoes a
+        // 3. Relabel: retry the resolver with the model's corrected label.
+        let relabel = result.visibleLabel
+        // GARBAGE GUARD: recovery reads OCR context and occasionally echoes a
         // garbled fragment back as visibleLabel. OCR will then happily
         // "confirm" it — the garbage came FROM the screen — repointing the dot
         // at noise. An implausible label is demoted to a description-only hint
@@ -1227,8 +1157,7 @@ final class GuidanceEngine: ObservableObject {
                 // Cache only a clean model label that the AX tree itself just
                 // confirmed (retry resolved to a real element). The cache is an
                 // AX-ONLY lookup next run, so an OCR-only label is dead weight
-                // there — and this fleet-wide store is exactly how one bad
-                // voice correction used to poison a step for every user.
+                // there — and one bad voice correction would poison the step.
                 if !result.visibleLabel.isEmpty, relabelIsClean, retry.axElement != nil {
                     GuideClient.shared.storeLabel(
                         appName: TargetAppTracker.shared.targetName,
@@ -1256,7 +1185,7 @@ final class GuidanceEngine: ObservableObject {
         return false
     }
 
-    /// Whether a /recover visibleLabel looks like real on-screen label text
+    /// Whether a recovery visibleLabel looks like real on-screen label text
     /// rather than a garbled OCR fragment or a whole spoken sentence: short
     /// (2–40 chars, ≤5 words) and mostly letters. Implausible labels are used
     /// as description hints only, never OCR-exact-matched or cached.
@@ -1269,12 +1198,12 @@ final class GuidanceEngine: ObservableObject {
     }
 
     /// HARVEST GUARD — the gate before a user's click teaches a TEXT LABEL to the
-    /// fleet-wide cache. A click only yields a cacheable label when BOTH:
+    /// label cache. A click only yields a cacheable label when BOTH:
     ///  1. the text looks like a control label (isPlausibleVisibleLabel: short,
     ///     mostly letters, ≤5 words) — not an email body / stray value, and
     ///  2. the clicked element is a REAL control (button/menu/checkbox/tab/link/
     ///     field), not a static-text blob, row, or generic group.
-    /// Without this, a mis-harvested neighbour poisoned the DB fleet-wide: a
+    /// Without this, a mis-harvested neighbour poisoned the cache: a
     /// paperclip step cached "New Message", a "To" step cached a whole email
     /// preview line. Icons still learn via pixels/location separately — this only
     /// gates the TEXT-label store. Returns the clean label, or nil to skip caching.
@@ -1398,145 +1327,7 @@ final class GuidanceEngine: ObservableObject {
         Speaker.shared.speak(trimmed)
     }
 
-    // MARK: - Follow-up agent (All Things Agentic hackathon)
-
-    /// Generate a full plan (memory-aware) and run it in follow-up mode. On
-    /// completion the guide asks for a follow-up instead of ending.
-    private func generateAndRun(task: String) async {
-        awaitingFollowUp = false
-        awaitingInput = false
-        removeFollowUpKeyMonitor()
-        HelperButtonController.shared.hide()
-        state = .locating
-        statusMessage = "Making a guide…"
-        OverlayWindowController.shared.showLoading(at: ScreenCoordinates.cocoaToAX(NSEvent.mouseLocation))
-        do {
-            // Memory: everything already done this session is handed to the
-            // planner so a follow-up ("now make it italic") builds on it.
-            let mem = followUpTrail.isEmpty ? "" :
-                "Earlier in THIS session the user already completed: " + followUpTrail.joined(separator: "; ") + ". This new request is a FOLLOW-UP — assume that state and build on it."
-            let sessionCtx = [SkillSession.shared.contextForPlan(), mem]
-                .filter { !$0.isEmpty }.joined(separator: "\n")
-            let plan = try await GuideClient.shared.generatePlan(
-                task: task, screenContext: ScreenContextBuilder.build(),
-                sessionContext: sessionCtx, userContext: "")
-            OverlayWindowController.shared.hideDot()
-            DebugLogger.log("FOLLOWUP", "plan for '\(task)' → \(plan.steps.count) steps")
-            startGuidance(plan: plan)
-            followUpMode = true   // set AFTER startGuidance (its resetForNewRun clears it)
-        } catch let APIError.clarify(prompt, options) {
-            OverlayWindowController.shared.hideDot()
-            DebugLogger.log("FOLLOWUP", "plan CLARIFY: \(prompt)")
-            enterPlanClarify(task: task, prompt: prompt, options: options)
-        } catch {
-            OverlayWindowController.shared.hideDot()
-            DebugLogger.log("FOLLOWUP", "plan FAILED: \(error.localizedDescription)")
-            enterFollowUpPrompt(lead: "Sorry, I couldn't make a guide for that one.")
-        }
-    }
-
-    /// The agent asked a clarifying question instead of planning. Speak it, show
-    /// the options, and wait for the user to answer by Right-⌘ voice — then
-    /// re-plan with the answer folded in. (Collaborative Partner: asks when unsure.)
-    private func enterPlanClarify(task: String, prompt: String, options: [String]) {
-        awaitingClarify = (task, prompt)
-        awaitingFollowUp = false
-        awaitingInput = true
-        followUpMode = true
-        isRunning = true                 // so Right-⌘ voice routes here
-        state = .showing
-        currentInstruction = prompt
-        statusMessage = "Answer to continue (hold Right ⌘)"
-        OverlayWindowController.shared.hideDot()
-        removeClickMonitor(); removeKeyAdvanceMonitor(); removeFollowUpKeyMonitor()
-        HelperButtonController.shared.hide()
-        let opts = options.isEmpty ? "" : "  (\(options.joined(separator: "  /  ")))"
-        OverlayWindowController.shared.showBanner("❓ \(prompt)\(opts)\nType your answer in the panel, or hold Right ⌘ to say it")
-        Speaker.shared.speak("\(prompt) Type your answer, or hold the right command key to say it.")
-        // Expand so the answer can be TYPED (speech optional).
-        NotchPanelController.expansion.expanded = true
-        DebugLogger.log("FOLLOWUP", "❓ clarify awaiting answer — options=\(options)")
-    }
-
-    /// The user answered the clarifying question — re-plan with their answer.
-    private func handleClarifyAnswer(task: String, prompt: String, answer: String) {
-        OverlayWindowController.shared.showBanner("“\(answer)”", autoDismissAfter: 2)
-        DebugLogger.log("FOLLOWUP", "→ clarify answer: '\(answer)'")
-        let augmented = "\(task)\n\n(The user was asked: \"\(prompt)\" and answered: \"\(answer)\". Use this answer.)"
-        Task { await generateAndRun(task: augmented) }
-    }
-
-    /// The guide is done but the SESSION isn't: ask for a follow-up. Keeps
-    /// isRunning true so Right-⌘ voice routes here; press 1 or End to finish.
-    private func enterFollowUpPrompt(lead: String) {
-        awaitingFollowUp = true
-        awaitingInput = true
-        followUpMode = true
-        isRunning = true
-        state = .complete
-        currentInstruction = "Any follow-up? Hold the right command key to ask."
-        statusMessage = "Ask a follow-up (hold Right ⌘) · press 1 or End to finish"
-        OverlayWindowController.shared.hideDot()
-        removeClickMonitor()
-        removeKeyAdvanceMonitor()
-        Speaker.shared.speak("\(lead) Type your next request in the panel, or hold the right command key to say it. Press one, or End, to finish.")
-
-        // Floating End button + press-1 to finish the whole session.
-        HelperButtonController.shared.show(title: "End session") { [weak self] in
-            Task { @MainActor in self?.finishFollowUpSession() }
-        }
-        removeFollowUpKeyMonitor()
-        followUpKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] ev in
-            guard (ev.charactersIgnoringModifiers ?? "") == "1" else { return }
-            Task { @MainActor in self?.finishFollowUpSession() }
-        }
-        // Expand the panel so the user can TYPE the follow-up (speech is optional).
-        NotchPanelController.expansion.expanded = true
-        DebugLogger.log("FOLLOWUP", "awaiting follow-up")
-    }
-
-    /// Right-⌘ voice at the follow-up prompt: a new follow-up task (or "done").
-    private func handleFollowUp(_ message: String) {
-        let t = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        let low = t.lowercased()
-        if low == "done" || low == "finish" || low == "stop" || low == "that's all"
-            || low == "thats all" || low.contains("nothing else") || low.contains("i'm done")
-            || low.contains("im done") || low.contains("no thanks") || low.contains("that is all") {
-            finishFollowUpSession(); return
-        }
-        awaitingFollowUp = false
-        removeFollowUpKeyMonitor()
-        HelperButtonController.shared.hide()
-        OverlayWindowController.shared.showBanner("“\(t)”", autoDismissAfter: 2)
-        DebugLogger.log("FOLLOWUP", "follow-up: '\(t)'")
-        Task { await generateAndRun(task: t) }
-    }
-
-    /// End the whole follow-up session (press 1 / End button / "done").
-    func finishFollowUpSession() {
-        guard followUpMode || awaitingFollowUp else { return }
-        followUpMode = false
-        awaitingFollowUp = false
-        awaitingInput = false
-        removeFollowUpKeyMonitor()
-        HelperButtonController.shared.hide()
-        OverlayWindowController.shared.hideDot()
-        removeClickMonitor()
-        removeKeyAdvanceMonitor()
-        isRunning = false
-        state = .complete
-        currentInstruction = "All done! You've completed the task."
-        statusMessage = L10n.t("task_complete")
-        Speaker.shared.speak("Great — we're all done.")
-        NotchPanelController.expansion.expanded = true
-        DebugLogger.log("FOLLOWUP", "■ session ended")
-    }
-
-    private func removeFollowUpKeyMonitor() {
-        if let m = followUpKeyMonitor { NSEvent.removeMonitor(m); followUpKeyMonitor = nil }
-    }
-
-    /// Counts the run toward backing off, and hands it to Zap's revision log.
+    /// Counts the run toward backing off, and hands it to History (NotchModel).
     private func reportFinished() {
         guard !taskName.isEmpty, !steps.isEmpty else { return }
         LearnerProgress.recordCompletion(of: taskName)
@@ -1548,57 +1339,30 @@ final class GuidanceEngine: ObservableObject {
     }
 
     private func onTaskComplete() async {
-        // Follow-up mode: the guide is done but the session isn't — remember what
-        // we just did (memory for the next follow-up) and ask for another, rather
-        // than ending. Everything below (the real end) is skipped.
-        if followUpMode {
-            if !taskName.isEmpty { followUpTrail.append(taskName) }
-            reportFinished()
-            SkillSession.shared.recordCompleted(task: taskName)
-            rememberPlan()
-            enterFollowUpPrompt(lead: L10n.t("spoken_done"))
-            return
-        }
         state = .complete
         OverlayWindowController.shared.hideDot()
-        HelperButtonController.shared.hide()
         statusMessage = L10n.t("task_complete")
         currentInstruction = "All done! You've completed the task."
         Speaker.shared.speak(L10n.t("spoken_done"))
-        removeDebugHotkey()
         removeClickMonitor()
         removeKeyAdvanceMonitor()
         isRunning = false
 
         reportFinished()
-        // A completed guide during a learning session becomes part of the
-        // session's memory — the next follow-up plan knows what was just done.
-        SkillSession.shared.recordCompleted(task: taskName)
+        // The next plan knows what was just done ("now send this photo").
+        RecentTasks.shared.recordCompleted(task: taskName)
 
         rememberPlan()
 
-        // Reopen the panel so the completion banner + rating are actually
-        // visible — with isRunning false and the panel collapsed, it would
-        // otherwise hide entirely and the ✓/✗ feedback loop would be lost.
+        // Reopen the panel so the completion summary is actually visible —
+        // with isRunning false and the panel collapsed, it would otherwise
+        // hide entirely.
         NotchPanelController.expansion.expanded = true
     }
 
-    // MARK: - Global debug hotkey (Ctrl+Option+N) — re-check / fix the step
+    // MARK: - ⌃⌥⌘N: confirm an off-target click, or re-check the step
 
-    private func installDebugHotkey() {
-        // Re-detect (⌃⌥⌘N) is now owned centrally by KeyEventTap via a
-        // CGEventTap, so it works in any app and doesn't clash with system
-        // shortcuts. Nothing to install here.
-    }
-
-    private func removeDebugHotkey() {
-        if let monitor = debugKeyMonitor {
-            NSEvent.removeMonitor(monitor)
-            debugKeyMonitor = nil
-        }
-    }
-
-    /// Debug / "that's wrong" action: re-screenshot the current step and run the
+    /// "That's wrong" action: re-screenshot the current step and run the
     /// recovery path (relabel or replan) so the AI can correct itself.
     func debugRelocate() {
         guard isRunning, state != .locating else {
@@ -1607,7 +1371,7 @@ final class GuidanceEngine: ObservableObject {
         }
         // "That was the right spot, continue." If the user recently clicked AWAY
         // from the dot on THIS step, ⌃⌥⌘N means "you pointed wrong — it's where I
-        // just clicked": confirm that click as ground truth (learn it fleet-wide)
+        // just clicked": confirm that click as ground truth (learn it)
         // and advance. This is the reliable, explicit correction the auto
         // screen-change detection can miss. No recent off-dot click → fall back to
         // the normal re-detect (fresh screenshot → recovery).
@@ -1627,8 +1391,7 @@ final class GuidanceEngine: ObservableObject {
 
     /// EXPLICIT correction: the user clicked the real target themselves (the dot
     /// was wrong) and pressed ⌃⌥⌘N to confirm. Treat their click as ground truth —
-    /// learn it (harvest-guarded label + icon pixels/location + fleet + analytics)
-    /// and advance. Unlike `watchOffTargetClick` this needs NO screen-change
+    /// learn it (harvest-guarded label + icon pixels/location) and advance. Unlike `watchOffTargetClick` this needs NO screen-change
     /// signal: the keypress IS the confirmation, so it works even when the right
     /// control doesn't visibly change the screen (selecting an item, focusing a
     /// field). This is the user's "I fixed it, store my spot and move on" flow.
@@ -1639,18 +1402,11 @@ final class GuidanceEngine: ObservableObject {
         let element = AXTreeReader.shared.elementAt(axPoint: clickAX)
         let label = Self.harvestableLabel(from: element)
         DebugLogger.log("CORRECT", "user confirmed click (⌃⌥⌘N) at (\(Int(clickAX.x)),\(Int(clickAX.y))) as target for step \(stepIndex + 1) — learning '\(label ?? "(pixels only)")'")
-        // Our predicted box was wrong — don't train on it.
         if let label = label, !step.labelCacheKey.isEmpty {
             GuideClient.shared.storeLabel(appName: appName, stepDescription: step.labelCacheKey, axLabel: label)
         }
         if step.targetType == .icon || step.targetLabel.isEmpty {
             learnIconPixels(at: clickAX, step: step, element: element)
-        }
-        var corrected: [String: Any] = ["x": Int(clickAX.x), "y": Int(clickAX.y)]
-        if let el = element {
-            corrected["text"] = (el.title.isEmpty ? el.description : el.title)
-            corrected["bounds"] = ["x": Int(el.frame.minX), "y": Int(el.frame.minY),
-                                   "w": Int(el.frame.width), "h": Int(el.frame.height)]
         }
         currentTargetAX = clickAX
         advanceAfterClick(stepIndex: stepIndex)
@@ -1691,9 +1447,9 @@ final class GuidanceEngine: ObservableObject {
         await locateAndShow(step: step)
     }
 
-    // MARK: - Voice correction / follow-up
+    // MARK: - Voice correction
 
-    /// Spoken feedback while a guide is running (Ctrl+Option+Space). The message
+    /// Spoken feedback while a guide is running (push-to-talk). The message
     /// is sent to the recovery model with a fresh screenshot so it can relabel
     /// the current step, replan the remaining steps, or otherwise correct itself,
     /// then continue from the corrected point. Simple navigation words are handled
@@ -1701,19 +1457,6 @@ final class GuidanceEngine: ObservableObject {
     func applyVoiceCorrection(_ message: String) {
         guard isRunning else { return }
         let lower = message.lowercased()
-
-        // Clarify answer: the agent asked a question before planning; this
-        // utterance is the answer → re-plan with it. Handle first.
-        if let clarify = awaitingClarify {
-            awaitingClarify = nil
-            handleClarifyAnswer(task: clarify.task, prompt: clarify.prompt, answer: message)
-            return
-        }
-
-        // Follow-up prompt: the whole utterance is a new follow-up task (or a
-        // spoken "done") — not a mid-guide correction. Handle it first so words
-        // like "next" aren't mistaken for navigation.
-        if awaitingFollowUp { handleFollowUp(message); return }
 
         // Fast-path navigation so "next"/"go back"/"repeat" don't need a round trip.
         if lower.contains("go back") || lower.contains("previous") {
@@ -1791,7 +1534,7 @@ final class GuidanceEngine: ObservableObject {
     private func handleGlobalClick(atAX clickAX: CGPoint, target: CGPoint, targetRect: CGRect?,
                                    stepIndex: Int, secondary: Bool, isRight: Bool) {
         guard isRunning, state == .showing, currentStepIndex == stepIndex else { return }
-        guard !clickIsOnWayloUI(clickAX) else { return }
+        guard !clickIsOnZapUI(clickAX) else { return }
 
         let dx = clickAX.x - target.x
         let dy = clickAX.y - target.y
@@ -1809,11 +1552,9 @@ final class GuidanceEngine: ObservableObject {
         let insideRect = targetRect.map { $0.insetBy(dx: -12, dy: -12).contains(clickAX) } ?? false
         let inTarget = insideRect || dist <= clickToleranceAX
         if inTarget {
-            // The user clicked where we pointed → any staged training example
-            // for this step was a correct prediction.
             // STAGE the clicked element's label for this step — the user's
             // click is ground truth ("clicked the + icon for playlists").
-            // Persisted only when the whole guide is marked ✓, so a botched
+            // Persisted only when the whole guide finishes, so a botched
             // run never poisons the cache. Element-level, so ANY future task
             // whose step means the same thing ("start a jam" → same + icon)
             // resolves via free AX.
@@ -1822,7 +1563,7 @@ final class GuidanceEngine: ObservableObject {
                 let el = AXTreeReader.shared.elementAt(axPoint: clickAX)
                 if !step.labelCacheKey.isEmpty, let label = Self.harvestableLabel(from: el) {
                     stagedStepLabels[step.labelCacheKey] = label
-                    DebugLogger.log("CACHE", "staged '\(label)' for step \(stepIndex + 1) (commits on ✓)")
+                    DebugLogger.log("CACHE", "staged '\(label)' for step \(stepIndex + 1) (commits on finish)")
                 } else if let el = el {
                     DebugLogger.log("CACHE", "click label not harvestable (role=\(el.role), text='\((el.title.isEmpty ? el.description : el.title).prefix(24))') — not caching")
                 }
@@ -1855,7 +1596,7 @@ final class GuidanceEngine: ObservableObject {
     private var lastOffTargetClick: (point: CGPoint, at: Date, stepIndex: Int)?
 
     /// True when the step asks the user to pick among equivalent items only
-    /// they can choose (which chat/contact/file/conversation). Waylo can't
+    /// they can choose (which chat/contact/file/conversation). The guide can't
     /// know which one — point loosely and advance on any click. The planner
     /// may also mark these `advanceOnAnyClick`; this catches the ones it misses.
     private func isUserChoiceStep(_ step: Step) -> Bool {
@@ -1873,10 +1614,10 @@ final class GuidanceEngine: ObservableObject {
         return noFixedLabel && chooseWords.contains { t.contains($0) }
     }
 
-    // MARK: - Step-label staging (user clicks = ground truth; ✓ commits)
+    // MARK: - Step-label staging (user clicks = ground truth; committed on finish)
 
     /// labelCacheKey → verified element label, staged during the run. Written
-    /// to the backend step-label cache only when the user marks the guide ✓ —
+    /// to the step-label cache only when the guide finishes —
     /// element-level knowledge ("the + icon for playlists" → "New Playlist")
     /// that ANY future task with a similar step reuses, not just this task.
     private var stagedStepLabels: [String: String] = [:]
@@ -1889,23 +1630,23 @@ final class GuidanceEngine: ObservableObject {
         commitStagedLabels()
     }
 
-    func commitStagedLabels() {
+    private func commitStagedLabels() {
         guard !stagedStepLabels.isEmpty else { return }
         let appName = TargetAppTracker.shared.targetName
         for (key, label) in stagedStepLabels {
             GuideClient.shared.storeLabel(appName: appName, stepDescription: key, axLabel: label)
         }
-        DebugLogger.log("CACHE", "✓ committed \(stagedStepLabels.count) step label(s) to the cache")
+        DebugLogger.log("CACHE", "committed \(stagedStepLabels.count) step label(s) to the cache")
         stagedStepLabels.removeAll()
     }
 
     // MARK: - Learning from the user's clicks (self-supervised correction)
 
-    /// The user clicked somewhere OTHER than where Waylo pointed while a dot/
+    /// The user clicked somewhere OTHER than where the guide pointed while a dot/
     /// highlight was showing. If the screen visibly changes within ~1.3s, the
     /// click did something — treat the clicked element as ground truth:
-    /// cache its label for this step, report a user_correction event, and
-    /// advance (the user just did the step their own way).
+    /// cache its label for this step and advance (the user just did the step
+    /// their own way).
     private func watchOffTargetClick(at clickAX: CGPoint, stepIndex: Int) {
         let token = locateToken
         let before = AXTreeReader.shared.targetScreenSignature()
@@ -1930,13 +1671,9 @@ final class GuidanceEngine: ObservableObject {
             let appName = TargetAppTracker.shared.targetName
             let element = AXTreeReader.shared.elementAt(axPoint: clickAX)
             // HARVEST GUARD: only a real control's short label is cacheable — a
-            // click on a text blob / row must not poison the fleet cache.
+            // click on a text blob / row must not poison the label cache.
             let label = Self.harvestableLabel(from: element)
-            let rawLabel = element.map { $0.title.isEmpty ? $0.description : $0.title } ?? ""
             DebugLogger.log("CORRECT", "user's click WORKED — learning '\(label ?? "(no cacheable label; pixels only)")' as the real target for step \(stepIndex + 1)")
-
-            // Our predicted box was WRONG — never train on it. (The corrected
-            // target is reported below as ground truth instead.)
 
             // 1. Label cache: next run of this step resolves to the user's
             //    element via AX and skips vision entirely.
@@ -1945,31 +1682,23 @@ final class GuidanceEngine: ObservableObject {
                                                  stepDescription: step.labelCacheKey,
                                                  axLabel: label)
             }
-            // 1b. ICON PIXELS: SigLIP can't name tiny icons, so a text label is
-            //     useless for an icon target. Instead remember the clicked
-            //     icon's PIXELS (from the BEFORE image — it may be gone now) so
-            //     next run recognises it for free via perceptual hash. This is
-            //     how Waylo learns an icon it could never name.
+            // 1b. ICON PIXELS: a text label is useless for an unnamed icon.
+            //     Instead remember the clicked icon's PIXELS (from the BEFORE
+            //     image — it may be gone now) so next run recognises it for
+            //     free via perceptual hash.
             if step.targetType == .icon || step.targetLabel.isEmpty {
                 self.learnIconPixels(at: clickAX, step: step, element: element)
             }
-            // 2. Analytics: a user_correction event carrying the true target.
-            var corrected: [String: Any] = ["x": Int(clickAX.x), "y": Int(clickAX.y)]
-            if let el = element {
-                corrected["text"] = rawLabel
-                corrected["bounds"] = ["x": Int(el.frame.minX), "y": Int(el.frame.minY),
-                                       "w": Int(el.frame.width), "h": Int(el.frame.height)]
-            }
-            // 3. The user completed the step their own way — advance.
+            // 2. The user completed the step their own way — advance.
             self.currentTargetAX = clickAX
             self.advanceAfterClick(stepIndex: stepIndex)
         }
     }
 
     /// Crop the icon the user just clicked out of the step's BEFORE screenshot
-    /// and remember its pixels (IconMemory). Keyed by the step's icon concept so
-    /// the next run's YOLO boxes are pixel-matched for free — no SigLIP, no
-    /// Gemini. The before-image matters: the icon is often gone after the click
+    /// and remember its pixels and location (IconMemory), keyed by the step's
+    /// icon concept, so the next run finds it by hash without asking Gemini.
+    /// The before-image matters: the icon is often gone after the click
     /// (a deleted email's trash icon), so the live screen can't be used.
     private func learnIconPixels(at clickAX: CGPoint, step: Step, element: AXElementInfo?) {
         guard let capture = lastStepCapture else { return }
@@ -1995,13 +1724,12 @@ final class GuidanceEngine: ObservableObject {
                                                       w: halfW * 2, h: halfH * 2) else { return }
         let concept = step.targetLabel.isEmpty ? step.elementDescription : step.targetLabel
         IconMemory.shared.remember(crop: crop, app: TargetAppTracker.shared.targetName, concept: concept)
-        // Also remember WHERE it is, so next run clicks it with no YOLO at all.
+        // Also remember WHERE it is, so next run points at it with no vision call.
         if let win = AXTreeReader.shared.targetFocusedWindowFrame() {
             IconMemory.shared.rememberLocation(app: TargetAppTracker.shared.targetName, concept: concept,
                                                axPoint: clickAX, window: win, image: capture.image, screen: capture.screen)
         }
-        // User-confirmed = gold: add this REAL icon to the fleet-wide dataset.
-        DebugLogger.log("CORRECT", "learned ICON PIXELS + LOCATION + uploaded reference for '\(concept)'")
+        DebugLogger.log("CORRECT", "learned ICON PIXELS + LOCATION for '\(concept)'")
     }
 
     /// Shared "click landed → move on" handler. Shows an immediate spinner at

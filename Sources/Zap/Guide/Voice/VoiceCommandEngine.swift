@@ -3,18 +3,18 @@ import AppKit
 
 /// Push-to-talk: hold the right ⌘ key (or ⌃⌥⌘V) and speak a question or a task (registered in GuideModule via KeyEventTap).
 ///
-/// - If no guide is running, the spoken phrase is treated as a new task: a plan
-///   is generated and the guide starts.
-/// - If a guide IS running, the phrase is treated as a follow-up / correction
-///   (e.g. "that's the wrong button, this icon doesn't exist here", or "now also
-///   do X"). It is sent to the recovery model with a fresh screenshot so Waylo
-///   can relabel the step, replan the rest, and continue from there.
+/// - If no guide is running, a question goes to the notch answer and anything
+///   else is treated as a new task: a plan is generated and the guide starts.
+/// - If a guide IS running, the phrase is treated as a correction
+///   (e.g. "that's the wrong button, this icon doesn't exist here"). It is sent
+///   to the recovery model with a fresh screenshot so the guide can relabel the
+///   step, replan the rest, and continue from there.
 @MainActor
-final class VoiceCommandEngine: ObservableObject {
+final class VoiceCommandEngine {
     static let shared = VoiceCommandEngine()
 
     enum VState { case idle, listening, working }
-    @Published private(set) var state: VState = .idle
+    private var state: VState = .idle
 
     private init() {}
 
@@ -94,7 +94,7 @@ final class VoiceCommandEngine: ObservableObject {
             DebugLogger.log("PLAN", "screenContext \(context.count) chars")
             let plan = try await GuideClient.shared.generatePlan(
                 task: task, screenContext: context,
-                sessionContext: SkillSession.shared.contextForPlan())
+                sessionContext: RecentTasks.shared.contextForPlan())
             OverlayWindowController.shared.hideDot()
             GuidanceEngine.shared.startGuidance(plan: plan)
             DebugLogger.log("VOICE", "started guide for '\(task)' (\(plan.steps.count) steps)")

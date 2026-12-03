@@ -1,13 +1,13 @@
 import AppKit
 
-/// Builds the compact live-screen snapshot sent with /plan so the planner can
+/// Builds the compact live-screen snapshot sent with each plan request so the planner can
 /// ground its steps in what is ACTUALLY on the user's screen: the frontmost
 /// app, its focused window, and the visible interactive elements from the
 /// accessibility tree. This is what turns "scripted tutorial" into an
 /// open-ended planner — targetLabels come from real visible labels, and the
 /// plan starts from the current state instead of assuming a cold start.
 ///
-/// Kept deliberately small (~2KB): the backend caps it, and a huge dump only
+/// Kept deliberately small (~2KB): the plan prompt caps it, and a huge dump only
 /// dilutes the signal. All reads are local AX — fast, free, private.
 enum ScreenContextBuilder {
 

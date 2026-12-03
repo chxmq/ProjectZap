@@ -43,7 +43,7 @@ enum IntentShortcuts {
             let name = String(lower.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
             let words = name.split(separator: " ")
             guard !name.isEmpty, words.count <= 3 else { continue }
-            if let url = resolveApp(named: name) {
+            if let url = AppLauncher.resolveApp(named: name) {
                 return .openApp(name: name, url: url)
             }
         }
@@ -125,11 +125,6 @@ enum IntentShortcuts {
             }
         }
         return nil
-    }
-
-    /// Finds an installed app by (case-insensitive) display name.
-    private static func resolveApp(named name: String) -> URL? {
-        AppLauncher.resolveApp(named: name)
     }
 }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The guide's planner, recovery, grounding and picking prompts (carried over from Waylo's backend).
+/// The guide's planner, recovery, grounding and picking prompts for Gemini.
 enum GuidePrompts {
     static let desktopSystem = #"""
 You are Waylo, an AI guide that helps users learn Mac desktop software.
@@ -514,7 +514,7 @@ Rules for steps (when replanning): "action" is one of click/type/key/info.
 "targetLabel" is exact visible text for click steps, "" otherwise. Max 8 steps.
 """#
 
-    /// The user turn for /plan: the task plus whatever grounding the client has.
+    /// The user turn for planning: the task plus whatever grounding the client has.
     static func planUser(task: String, screenContext: String, sessionContext: String, userContext: String) -> String {
         var prompt = "Task: \(task)"
         let userContext = String(userContext.trimmingCharacters(in: .whitespacesAndNewlines).prefix(400))

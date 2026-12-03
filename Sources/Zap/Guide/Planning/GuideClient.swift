@@ -1,9 +1,8 @@
 import Foundation
 
-/// Waylo's backend, answered inside Zap: the planner, recovery, grounding and Q&A go
-/// straight to Gemini with the user's key and Waylo's own prompts (GuidePrompts), and
-/// the learned memories (plans, labels, picks, icon hashes) live on this Mac.
-/// Assist mode (clicking for the user) is off: Zap teaches, the learner clicks.
+/// The guide's planner, recovery, grounding and set-of-mark picking go straight to
+/// Gemini with the user's key and the prompts in GuidePrompts; the learned memories
+/// (plans, labels, picks, icon hashes) live on this Mac.
 final class GuideClient {
     static let shared = GuideClient()
 
@@ -18,19 +17,18 @@ final class GuideClient {
 
     // MARK: - Plan
 
-    func generatePlan(task: String, screenContext: String = "", sessionContext: String = "",
-                      userContext: String = "") async throws -> GuidePlan {
+    func generatePlan(task: String, screenContext: String = "", sessionContext: String = "") async throws -> GuidePlan {
         // A follow-up ("now make it bold") needs the live session, so it never comes from memory.
         let followUp = !sessionContext.isEmpty &&
             task.range(of: #"\b(this|that|these|those|it|its|again|also|now|same|previous|earlier)\b"#,
                        options: [.regularExpression, .caseInsensitive]) != nil
-        if !followUp, userContext.isEmpty, let remembered = memory.plan(for: task) {
+        if !followUp, let remembered = memory.plan(for: task) {
             DebugLogger.log("PLAN", "remembered plan for '\(task)' — no AI call")
             return remembered
         }
         let text = try await gemini(system: GuidePrompts.desktopSystem,
                                     prompt: GuidePrompts.planUser(task: task, screenContext: screenContext,
-                                                                  sessionContext: sessionContext, userContext: userContext),
+                                                                  sessionContext: sessionContext, userContext: ""),
                                     json: true, maxTokens: 5000, temperature: 0.3, thinkingBudget: 2048, timeout: 90)
         let data = Data(PlanParser.stripMarkdownFences(text).utf8)
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -43,10 +41,6 @@ final class GuideClient {
 
     func learnPlan(task: String, app: String, steps: [Step]) {
         memory.savePlan(GuidePlan(task: task, app: app.trimmingCharacters(in: .whitespaces), steps: steps), for: task)
-    }
-
-    func forgetPlan(task: String) {
-        memory.forgetPlan(task)
     }
 
     // MARK: - Recovery
@@ -71,9 +65,8 @@ final class GuideClient {
         let text = try await gemini(system: nil,
                                     prompt: GuidePrompts.detection(targetLabel: targetLabel, stepInstruction: stepInstruction,
                                                                    ocrContext: String(ocrContext.prefix(1200))),
-                                    imageBase64: imageBase64, json: false, maxTokens: GuideConfig.maxAccuracy ? 2000 : 1200,
-                                    temperature: 0, thinkingBudget: GuideConfig.maxAccuracy ? 1024 : 0,
-                                    timeout: GuideConfig.maxAccuracy ? 35 : 20)
+                                    imageBase64: imageBase64, json: false, maxTokens: 2000,
+                                    temperature: 0, thinkingBudget: 1024, timeout: 35)
         return Self.parseDetection(text, targetLabel: targetLabel)
     }
 
@@ -296,7 +289,6 @@ struct VisionBoxResponse {
 }
 
 enum APIError: Error, LocalizedError {
-    case invalidURL
     case serverError
     case serverMessage(String)
     case decodingError
@@ -304,7 +296,6 @@ enum APIError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidURL: return "The request URL is invalid."
         case .serverError: return "Gemini returned an error."
         case .serverMessage(let detail): return detail
         case .decodingError: return "Could not read Gemini's reply."
