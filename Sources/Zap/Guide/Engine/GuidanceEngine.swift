@@ -76,6 +76,12 @@ final class GuidanceEngine: ObservableObject {
     @Published private(set) var pendingReveal: CoordinateResolver.Resolution?
     var awaitingReveal: Bool { pendingReveal != nil }
 
+    /// The plan's own title for the Done card, when it gave one.
+    private(set) var planTitle: String?
+    /// Where the target is, in words, once the learner has clicked off it twice; shown in the panel.
+    @Published private(set) var helpLine: String?
+    private var misses = MissCounter()
+
     private init() {}
 
     // MARK: - Lifecycle
@@ -92,6 +98,7 @@ final class GuidanceEngine: ObservableObject {
         steps = plan.steps
         stepCount = plan.steps.count
         taskName = plan.task
+        planTitle = plan.title
         fade = LearnerProgress.fade(afterCompletions: LearnerProgress.completions(of: plan.task))
         helpShown = false
         if fade == .tryFirst {
@@ -181,6 +188,7 @@ final class GuidanceEngine: ObservableObject {
         Speaker.shared.stop()
         currentTargetAX = nil
         pendingReveal = nil
+        clearHelp()
         windowSnapshot = []
         preferredWindowFrame = nil
         signatureBeforeAction = nil
@@ -224,6 +232,7 @@ final class GuidanceEngine: ObservableObject {
         removeKeyAdvanceMonitor()
         currentTargetAX = nil
         pendingReveal = nil
+        clearHelp()
         statusMessage = ""
         currentInstruction = ""
         currentStepIndex = 0
@@ -256,6 +265,16 @@ final class GuidanceEngine: ObservableObject {
         Task { await executeStep(index: target) }
     }
 
+    /// "Show me again" from the help line: point now if a try-first run is holding back, else re-locate.
+    func showAgain() {
+        if awaitingReveal { clearHelp(); revealNow() } else { relocate() }
+    }
+
+    private func clearHelp() {
+        misses.reset()
+        helpLine = nil
+    }
+
     // MARK: - Step execution
 
     private func executeStep(index: Int) async {
@@ -274,6 +293,7 @@ final class GuidanceEngine: ObservableObject {
         removeKeyAdvanceMonitor()
         currentTargetAX = nil
         pendingReveal = nil
+        clearHelp()
 
         if step.silent {
             Speaker.shared.stop() // pure-wait step (e.g. countdown): show, don't narrate
@@ -1040,6 +1060,7 @@ final class GuidanceEngine: ObservableObject {
                     hypot($0.x - axPoint.x, $0.y - axPoint.y) <= self.clickToleranceAX
                 }) else {
                     DebugLogger.log("CLICK", "ambiguity: click missed all \(targets.count) candidates")
+                    self.noteMiss(stepIndex: stepIndex)
                     return
                 }
                 self.currentTargetAX = hit
@@ -1307,7 +1328,9 @@ final class GuidanceEngine: ObservableObject {
                 anchorPosition: s.anchorPosition,
                 autoAdvanceSeconds: s.autoAdvanceSeconds,
                 silent: s.silent,
-                advanceOnAnyClick: s.advanceOnAnyClick
+                advanceOnAnyClick: s.advanceOnAnyClick,
+                accessibleName: s.accessibleName,
+                awaitURL: s.awaitURL
             )
         }
         steps = head + renumbered
@@ -1335,8 +1358,9 @@ final class GuidanceEngine: ObservableObject {
     private func onTaskComplete() async {
         state = .complete
         OverlayWindowController.shared.hideDot()
-        statusMessage = L10n.t("task_complete")
-        currentInstruction = "All done! You've completed the task."
+        // The notch's Done card is the one ending; no second "All done" caption here.
+        statusMessage = ""
+        currentInstruction = ""
         Speaker.shared.speak(L10n.t("spoken_done"))
         removeClickMonitor()
         removeKeyAdvanceMonitor()
@@ -1445,6 +1469,7 @@ final class GuidanceEngine: ObservableObject {
     /// locally for an instant response.
     func applyVoiceCorrection(_ message: String) {
         guard isRunning else { return }
+        clearHelp()
         let lower = message.lowercased()
 
         // Fast-path navigation so "next"/"go back"/"repeat" don't need a round trip.
@@ -1539,8 +1564,13 @@ final class GuidanceEngine: ObservableObject {
         // included: the previous code required a right-click for "secondary"
         // steps and so a normal left-click on the dot never advanced them.
         let insideRect = targetRect.map { $0.insetBy(dx: -12, dy: -12).contains(clickAX) } ?? false
-        let inTarget = insideRect || dist <= clickToleranceAX
-        if inTarget {
+        let onSpot = insideRect || dist <= clickToleranceAX
+        // A target the request names ("Sai") is checked by name: only a click on the spot that shows
+        // the name is trusted; on the spot without it, or the name elsewhere, the next screen is checked.
+        let named = steps.indices.contains(stepIndex) ? steps[stepIndex].namedItem(in: taskName) : nil
+        let el = onSpot || named != nil ? AXTreeReader.shared.elementAt(axPoint: clickAX) : nil
+        let showsName = named.map { Self.element(el, shows: $0) } ?? false
+        if onSpot || showsName {
             // STAGE the clicked element's label for this step — the user's
             // click is ground truth ("clicked the + icon for playlists").
             // Persisted only when the whole guide finishes, so a botched
@@ -1549,7 +1579,6 @@ final class GuidanceEngine: ObservableObject {
             // resolves via free AX.
             if stepIndex < steps.count {
                 let step = steps[stepIndex]
-                let el = AXTreeReader.shared.elementAt(axPoint: clickAX)
                 if !step.labelCacheKey.isEmpty, let label = Self.harvestableLabel(from: el) {
                     stagedStepLabels[step.labelCacheKey] = label
                     DebugLogger.log("CACHE", "staged '\(label)' for step \(stepIndex + 1) (commits on finish)")
@@ -1557,7 +1586,9 @@ final class GuidanceEngine: ObservableObject {
                     DebugLogger.log("CACHE", "click label not harvestable (role=\(el.role), text='\((el.title.isEmpty ? el.description : el.title).prefix(24))') — not caching")
                 }
             }
-            advanceAfterClick(stepIndex: stepIndex)
+            let trusted = onSpot && showsName
+            if let named { DebugLogger.log("VERIFY", "named '\(named)' \(trusted ? "confirmed under the click" : "not confirmed by the click — checking the next screen")") }
+            advanceAfterClick(stepIndex: stepIndex, checkName: trusted ? nil : named)
             return
         }
 
@@ -1573,10 +1604,45 @@ final class GuidanceEngine: ObservableObject {
         // so ⌃⌥⌘N ("that was the right spot, continue") can confirm+learn it even
         // when the click caused no visible screen change. AND, if the screen DOES
         // visibly change right after, auto-learn it and move on.
+        // A named item is never swapped for whatever else got clicked ("Bob" is not "Sai").
         if !isRight {
             lastOffTargetClick = (point: clickAX, at: Date(), stepIndex: stepIndex)
-            watchOffTargetClick(at: clickAX, stepIndex: stepIndex)
+            if named == nil { watchOffTargetClick(at: clickAX, stepIndex: stepIndex) }
+            noteMiss(stepIndex: stepIndex)
         }
+    }
+
+    /// Whether the element under a click shows the named item's text.
+    private static func element(_ el: AXElementInfo?, shows name: String) -> Bool {
+        guard let el else { return false }
+        return "\(el.title) \(el.description) \(el.value)".localizedCaseInsensitiveContains(name)
+    }
+
+    /// A click off the current target. Every second one in a row opens the panel with where the
+    /// target is, in words, "Show me again" and the field to say what's wrong.
+    private func noteMiss(stepIndex: Int) {
+        guard misses.miss(), steps.indices.contains(stepIndex) else { return }
+        let line = "That's not it. " + whereToLook(steps[stepIndex])
+        helpLine = line
+        DebugLogger.log("HELP", "\(misses.count) clicks off the target on step \(stepIndex + 1) — offering help")
+        if awaitingReveal { revealNow() }
+        Speaker.shared.speak(line)
+        NotchModel.shared.open()
+    }
+
+    /// The step's target in words: its label or description, what it sits beside, and where.
+    private func whereToLook(_ step: Step) -> String {
+        let what = step.targetLabel.isEmpty
+            ? ([step.elementDescription, step.findDescription, step.instruction].first { !$0.isEmpty } ?? step.instruction)
+            : "“\(step.targetLabel)”"
+        var line = "Look for \(what)"
+        if !step.anchorText.isEmpty {
+            let side = ["left": "left of", "right": "right of", "above": "above", "below": "below"][step.anchorPosition] ?? "near"
+            line += " \(side) “\(step.anchorText)”"
+        }
+        let region = regionPhrase(step.screenRegion)
+        if !region.isEmpty { line += ", " + region.prefix(1).lowercased() + region.dropFirst() }
+        return line + "."
     }
 
     /// The user's most recent click that landed AWAY from the dot during the
@@ -1588,7 +1654,9 @@ final class GuidanceEngine: ObservableObject {
     /// they can choose (which chat/contact/file/conversation). The guide can't
     /// know which one — point loosely and advance on any click. The planner
     /// may also mark these `advanceOnAnyClick`; this catches the ones it misses.
+    /// A step with its own label ("Sai", "Send") is never a free choice: it is pointed at and checked.
     private func isUserChoiceStep(_ step: Step) -> Bool {
+        guard step.targetLabel.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
         if step.advanceOnAnyClick { return true }
         let t = "\(step.instruction) \(step.elementDescription)".lowercased()
         let chooseWords = ["which chat", "the chat", "a chat", "choose a", "select the chat",
@@ -1597,10 +1665,7 @@ final class GuidanceEngine: ObservableObject {
                            "the photo you took", "photo that just appeared", "just appeared",
                            "you just took", "thumbnail", "photo strip", "in the strip",
                            "photo you captured", "the picture you"]
-        // Only when the target has no exact label of its own (a specific button
-        // like "Send" is NOT a free choice).
-        let noFixedLabel = step.targetLabel.trimmingCharacters(in: .whitespaces).isEmpty
-        return noFixedLabel && chooseWords.contains { t.contains($0) }
+        return chooseWords.contains { t.contains($0) }
     }
 
     // MARK: - Step-label staging (user clicks = ground truth; committed on finish)
@@ -1703,8 +1768,10 @@ final class GuidanceEngine: ObservableObject {
     /// Shared "click landed → move on" handler. Shows an immediate spinner at
     /// the target so the user KNOWS the click registered, then advances after
     /// a short settle (lets the next screen/dialog open before we screenshot).
-    private func advanceAfterClick(stepIndex: Int) {
+    /// `checkName`: the named item the click should have opened but did not visibly show.
+    private func advanceAfterClick(stepIndex: Int, checkName: String? = nil) {
         removeClickMonitor()
+        clearHelp()
         // Snapshot the app's windows NOW — anything that appears between this
         // click and the next locate is "the window that just opened".
         snapshotWindows()
@@ -1719,8 +1786,45 @@ final class GuidanceEngine: ObservableObject {
             // instead of a fixed delay — faster when quick, safer when slow.
             await ScreenCapturer.shared.settleAfterAction()
             guard self.isRunning, self.currentStepIndex == stepIndex else { return }
-            await self.executeStep(index: next)
+            if let name = checkName, next < self.steps.count {
+                await self.checkNamedItem(name, afterStep: stepIndex)
+            } else {
+                await self.executeStep(index: next)
+            }
         }
+    }
+
+    /// The learner clicked where a named item ("Sai") is, but nothing under the click showed its name.
+    /// Before moving on, the recovery model looks at the new screen: if a different one is open it
+    /// replans from opening the named item and the first new step says so. If it can't look, Zap says
+    /// it couldn't confirm and offers the panel.
+    private func checkNamedItem(_ name: String, afterStep stepIndex: Int) async {
+        let next = stepIndex + 1
+        let step = steps[next]
+        locateToken += 1
+        let token = locateToken   // a correction typed or said meanwhile takes over
+        state = .locating
+        Speaker.shared.speak("Let me check that's \(name).")
+        DebugLogger.log("VERIFY", "checking the screen shows '\(name)' before step \(next + 1)")
+        var result: RecoverResult?
+        if ScreenRecordingPermission.isGranted, let capture = await ScreenCapturer.shared.captureActiveScreen(),
+           let (base64, size) = ScreenCapturer.compressedJPEGBase64(capture.image) {
+            result = try? await GuideClient.shared.recover(
+                screenshotBase64: base64, imageWidth: Int(size.width), imageHeight: Int(size.height),
+                task: taskName, stepIndex: step.index, totalSteps: steps.count,
+                instruction: step.instruction, targetLabel: step.targetLabel,
+                userMessage: "Note: the learner was meant to open “\(name)” in the previous step and the click alone did not confirm it. If something other than “\(name)” is open, REPLAN from opening “\(name)”. If “\(name)” is open, continue with this step.")
+        }
+        guard token == locateToken, isRunning, currentStepIndex == stepIndex else { return }
+        if let result, result.replan {
+            DebugLogger.log("VERIFY", "'\(name)' is not what's open — replanning from step \(next + 1)")
+            replacePlan(from: next, with: result.steps)
+        }
+        await executeStep(index: next)
+        guard result == nil, isRunning, currentStepIndex == next else { return }
+        DebugLogger.log("VERIFY", "couldn't confirm '\(name)' — offering help")
+        helpLine = "I couldn't confirm you opened “\(name)”. If it's the wrong one, tell me below."
+        NotchModel.shared.open()
     }
 
     /// True when the step asks the user to right-click / Control-click / open a
@@ -1949,4 +2053,18 @@ final class GuidanceEngine: ObservableObject {
             keyObserverId = nil
         }
     }
+}
+
+/// Clicks off the current target, in a row. Every second one brings up help; a hit or a new step resets it.
+struct MissCounter {
+    static let threshold = 2
+    private(set) var count = 0
+
+    /// Counts a miss; true when this one should bring up help.
+    mutating func miss() -> Bool {
+        count += 1
+        return count.isMultiple(of: Self.threshold)
+    }
+
+    mutating func reset() { count = 0 }
 }

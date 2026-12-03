@@ -23,6 +23,8 @@ final class AnswerSession: ObservableObject {
     private let voice = AVSpeechSynthesizer()
     private let overlay = HighlightOverlay()
     private var record: HistoryEntry?
+    /// The History entry of the answer on screen, so a guide started from it can take its place.
+    var recordID: UUID? { record?.id }
     /// Bumped on reset so a late reply cannot land in a newer question.
     private var generation = 0
 

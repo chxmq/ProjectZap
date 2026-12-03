@@ -72,6 +72,20 @@ struct Step: Codable, Identifiable {
         "\(elementDescription) \(targetLabel) \(action.rawValue)"
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    /// The item the request itself names ("Sai", "Budget.xlsx") when this click points at it.
+    /// Such a click is checked against the name, never taken on trust or swapped for another click.
+    /// The request's verb is not an item: "Send" in "send a photo to Sai" is an ordinary button.
+    func namedItem(in task: String) -> String? {
+        func words(_ s: String) -> String {
+            " " + s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ") + " "
+        }
+        let label = words(targetLabel)
+        let name = targetLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard action == .click, label != "  ", !RequestKind.actionVerbs.contains(name.lowercased()),
+              words(task).contains(label) else { return nil }
+        return name
+    }
 }
 
 /// A full plan for a given task, from Gemini or remembered on this Mac.
@@ -79,4 +93,6 @@ struct GuidePlan: Codable {
     let task: String
     let app: String
     let steps: [Step]
+    /// The finished task as a short past-tense line for the Done card, when the planner gave one.
+    var title: String? = nil
 }

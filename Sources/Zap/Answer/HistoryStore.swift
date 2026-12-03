@@ -56,6 +56,33 @@ final class HistoryStore: ObservableObject {
         save()
     }
 
+    /// A finished guide keeps one entry per task: it updates the task's earlier entry, or takes over
+    /// the answer it was started from ("Show me on screen"), so one request never leaves two entries.
+    func recordGuide(task: String, app: String, steps: [String], from answer: UUID?, tested: Bool, helped: Bool) {
+        guard let first = steps.first else { return }
+        let key = GuideMemory.taskKey(task)
+        let origin = entries.first { $0.id == answer && $0.steps == nil }
+        if var entry = entries.first(where: { $0.steps != nil && GuideMemory.taskKey($0.question) == key }) {
+            entry.steps = steps
+            if tested { entry.review(correct: !helped) }
+            if let origin { delete(origin) }
+            upsert(entry)
+        } else {
+            var entry = origin ?? HistoryEntry(app: app, topic: task, question: task, nudge: first)
+            entry.question = task
+            entry.steps = steps
+            entry.solved = true
+            upsert(entry)
+        }
+    }
+
+    /// Hides an answer that a walked task with the same request already covers (entries saved
+    /// before guides took over their answer).
+    nonisolated static func deduped(_ entries: [HistoryEntry]) -> [HistoryEntry] {
+        let walked = Set(entries.filter { $0.steps != nil }.map { GuideMemory.taskKey($0.question) })
+        return entries.filter { $0.steps != nil || !walked.contains(GuideMemory.taskKey($0.question)) }
+    }
+
     func delete(_ doubt: HistoryEntry) {
         entries.removeAll { $0.id == doubt.id }
         if let name = doubt.imageFile { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }

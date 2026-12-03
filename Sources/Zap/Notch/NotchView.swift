@@ -336,6 +336,8 @@ private struct AnswerSection: View {
 
 private struct GuideSection: View {
     @ObservedObject var engine: GuidanceEngine
+    @ObservedObject private var notch = NotchModel.shared
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -349,6 +351,10 @@ private struct GuideSection: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(ZapTheme.inkSoft)
                     .padding(.top, 4)
+            }
+            if let help = engine.helpLine {
+                Notice(text: help, action: "Show me again") { engine.showAgain() }
+                    .padding(.top, 12)
             }
             if engine.stepCount > 0 {
                 StepBar(count: engine.stepCount, current: engine.currentStepIndex)
@@ -375,7 +381,14 @@ private struct GuideSection: View {
                 QuietButton(title: "Stop") { engine.stopGuidance() }
             }
             .padding(.top, 14)
+            // Typed or spoken, it goes to the guide as a correction ("that's the wrong chat").
+            InputField(placeholder: notch.listening ? "Listening…" : "Stuck? Tell me what's wrong",
+                       text: $notch.text, listening: notch.listening, focused: $focused, compact: true,
+                       onMic: { notch.toggleListening() },
+                       onSend: { Task { await notch.submit() } })
+                .padding(.top, 12)
         }
+        .onChange(of: engine.helpLine) { _, help in if help != nil { focused = true } }
     }
 
     private var headline: String {
@@ -402,13 +415,14 @@ private struct DoneSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Done")
+                Text(TaskTitle.make(planTitle: engine.planTitle, request: engine.currentTask))
                     .font(.system(size: 21, weight: .bold))
                     .foregroundStyle(ZapTheme.ink)
-                Spacer()
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
                 CloseButton(action: onClose)
             }
-            Text(summary)
+            Text(nextTime)
                 .font(.system(size: 13))
                 .foregroundStyle(ZapTheme.inkSoft)
                 .fixedSize(horizontal: false, vertical: true)
@@ -420,13 +434,12 @@ private struct DoneSection: View {
         }
     }
 
-    private var summary: String {
-        let runs = LearnerProgress.completions(of: engine.currentTask)
-        let task = AnswerSection.sentence(engine.currentTask)
-        switch LearnerProgress.fade(afterCompletions: runs) {
-        case .full: return "\(task). Do it again soon and I'll help a little less."
-        case .short: return "\(task). Next time I'll give short cues only."
-        case .tryFirst: return "\(task). Next time you go first; I'll point only if you wait."
+    /// What changes next time, as the guide backs off.
+    private var nextTime: String {
+        switch LearnerProgress.fade(afterCompletions: LearnerProgress.completions(of: engine.currentTask)) {
+        case .full: return "Do it again soon and I'll help a little less."
+        case .short: return "Next time I'll give short cues only."
+        case .tryFirst: return "Next time you go first; I'll point only if you wait."
         }
     }
 }

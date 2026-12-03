@@ -76,12 +76,97 @@ final class GuideTests: XCTestCase {
 
     func testOneFieldRoutesTasksToTheGuideAndQuestionsToTheAnswer() {
         for task in ["make a new folder on the Desktop", "How do I turn on dark mode?", "can you open Safari",
-                     "please send this photo on WhatsApp", "show me how to add a chart", "I want to change my wallpaper"] {
+                     "please send this photo on WhatsApp", "show me how to add a chart", "I want to change my wallpaper",
+                     "I wanna send a photo to Sai on WhatsApp"] {
             XCTAssertEqual(RequestKind.classify(task), .task, task)
         }
         for question in ["what does this error mean?", "why is the total wrong", "where is the save button",
                          "explain this graph", "is this email a scam?", "can you explain this?", "", "hello"] {
             XCTAssertEqual(RequestKind.classify(question), .ask, question)
         }
+    }
+
+    func testANamedTargetIsPointedAtAndOnlyAnUnnamedPickAdvancesOnAnyClick() throws {
+        let reply = """
+        ```json
+        {"task": "I wanna send a photo to Sai on WhatsApp", "title": "Sent a photo to Sai on WhatsApp", "app": "WhatsApp",
+         "steps": [
+          {"index": 1, "action": "info", "instruction": "Click Sai's chat.", "targetLabel": "Sai", "advanceOnAnyClick": true},
+          {"index": 2, "action": "click", "instruction": "Choose the photo you want.", "targetLabel": "", "advanceOnAnyClick": true}
+         ]}
+        ```
+        """
+        let plan = try PlanParser.parsePlan(from: Data(reply.utf8), fallbackTask: "unused")
+        let chat = plan.steps[0]
+        XCTAssertFalse(chat.advanceOnAnyClick)
+        XCTAssertEqual(chat.action, .click)
+        XCTAssertEqual(chat.namedItem(in: plan.task), "Sai")
+        XCTAssertNil(chat.namedItem(in: "message Saint Mary"), "whole words only")
+        let send = Step(index: 3, instruction: "Click Send.", findDescription: "", targetLabel: "Send",
+                        elementDescription: "send button", action: .click, key: nil, screenRegion: .fullScreen)
+        XCTAssertNil(send.namedItem(in: plan.task), "the request's verb is a button, not a named item")
+        XCTAssertTrue(plan.steps[1].advanceOnAnyClick, "a free choice still advances on any click")
+        XCTAssertNil(plan.steps[1].namedItem(in: plan.task))
+        XCTAssertEqual(plan.title, "Sent a photo to Sai on WhatsApp")
+
+        let replan = PlanParser.parseRecover(from: Data(#"{"replan": true, "steps": [{"instruction": "Open Sai's chat", "targetLabel": "Sai", "advanceOnAnyClick": true}]}"#.utf8))
+        XCTAssertFalse(replan.steps[0].advanceOnAnyClick)
+    }
+
+    func testTwoClicksOffTheTargetBringUpHelpAndAHitStartsTheCountAgain() {
+        var misses = MissCounter()
+        XCTAssertFalse(misses.miss())
+        XCTAssertTrue(misses.miss())
+        misses.reset()
+        XCTAssertEqual(misses.count, 0)
+        XCTAssertFalse(misses.miss())
+        XCTAssertTrue(misses.miss())
+        XCTAssertFalse(misses.miss())
+        XCTAssertTrue(misses.miss(), "still lost: help again")
+    }
+
+    func testDoneTitleIsThePlansOwnElseTheRequestInThePastTense() {
+        XCTAssertEqual(TaskTitle.make(planTitle: nil, request: "I wanna send a photo to Sai on WhatsApp"), "Sent a photo to Sai on WhatsApp")
+        XCTAssertEqual(TaskTitle.make(planTitle: "  ", request: "How do I turn on dark mode?"), "Turned on dark mode")
+        XCTAssertEqual(TaskTitle.make(planTitle: "Sent Sai a photo", request: "anything"), "Sent Sai a photo")
+        XCTAssertEqual(TaskTitle.tidy("hey zap, can you please empty the bin"), "Emptied the bin")
+        XCTAssertEqual(TaskTitle.tidy("I want to change my wallpaper"), "Changed your wallpaper")
+        XCTAssertEqual(TaskTitle.tidy("show me how to add a chart."), "Added a chart")
+        XCTAssertEqual(TaskTitle.tidy("dark mode"), "Dark mode")
+    }
+
+    @MainActor
+    func testAGuideStartedFromAnAnswerLeavesOneHistoryEntry() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HistoryStore(folder: folder)
+        let task = "How do I send a photo to Sai on WhatsApp?"
+        let answer = HistoryEntry(app: "WhatsApp", topic: "Sending photos", question: task, nudge: "Use the + button")
+        store.upsert(answer)
+        store.recordGuide(task: task, app: "WhatsApp", steps: ["Click Sai's chat", "Click +"], from: answer.id, tested: false, helped: true)
+        XCTAssertEqual(store.entries.map(\.id), [answer.id])
+        XCTAssertEqual(store.entries.first?.steps?.count, 2)
+
+        let again = HistoryEntry(app: "WhatsApp", topic: "Sending photos", question: "send a photo to sai", nudge: "n")
+        store.upsert(again)
+        store.recordGuide(task: task.lowercased(), app: "WhatsApp", steps: ["Click Sai's chat"], from: again.id, tested: false, helped: true)
+        XCTAssertEqual(store.entries.map(\.id), [answer.id], "a repeat updates the task's entry and folds in its answer")
+
+        var walked = HistoryEntry(app: "Finder", topic: "t", question: "Empty the bin", nudge: "n")
+        walked.steps = ["Click Bin"]
+        let asked = HistoryEntry(app: "Finder", topic: "t", question: "empty the  bin", nudge: "n")
+        let other = HistoryEntry(app: "Finder", topic: "t", question: "what is this?", nudge: "n")
+        XCTAssertEqual(HistoryStore.deduped([asked, walked, other]).map(\.id), [walked.id, other.id])
+    }
+
+    func testPlansLearnedUnderOlderRulesAreNotReplayedButLabelsStay() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let old = #"{"plans": {"send a photo to sai": {"task": "send a photo to sai", "app": "WhatsApp", "steps": []}}, "labels": {"WhatsApp|k": "Sai"}, "picks": {}}"#
+        try Data(old.utf8).write(to: folder.appendingPathComponent("memory.json"))
+        let memory = GuideMemory(folder: folder)
+        XCTAssertNil(memory.plan(for: "send a photo to sai"))
+        XCTAssertEqual(memory.label(app: "WhatsApp", step: "k"), "Sai")
     }
 }

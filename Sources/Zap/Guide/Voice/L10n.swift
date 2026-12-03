@@ -33,7 +33,6 @@ enum L10n {
         "spoken_going_back": "Going back.",
         "spoken_skipping": "Skipping ahead.",
         "spoken_again": "Here it is again.",
-        "task_complete": "Task complete! 🎉",
     ]
 
     private static let hi: [String: String] = [
@@ -46,7 +45,6 @@ enum L10n {
         "spoken_going_back": "पीछे जा रहे हैं।",
         "spoken_skipping": "आगे बढ़ रहे हैं।",
         "spoken_again": "यह रहा, फिर से।",
-        "task_complete": "काम पूरा! 🎉",
     ]
 
     private static let pa: [String: String] = [
@@ -59,6 +57,5 @@ enum L10n {
         "spoken_going_back": "ਪਿੱਛੇ ਜਾ ਰਹੇ ਹਾਂ।",
         "spoken_skipping": "ਅੱਗੇ ਵਧ ਰਹੇ ਹਾਂ।",
         "spoken_again": "ਇਹ ਰਿਹਾ, ਫਿਰ ਤੋਂ।",
-        "task_complete": "ਕੰਮ ਪੂਰਾ! 🎉",
     ]
 }

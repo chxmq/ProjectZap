@@ -4,13 +4,8 @@ import Foundation
 /// Tolerant of minor variations (markdown fences, missing `app`, string indices).
 enum PlanParser {
     static func parsePlan(from data: Data, fallbackTask: String) throws -> GuidePlan {
-        // First try a straight decode.
-        if let plan = try? JSONDecoder().decode(GuidePlan.self, from: data) {
-            return plan
-        }
-
-        // The model may wrap JSON in markdown fences or return loosely typed
-        // values. Normalise and re-parse manually.
+        // Always parse by hand (no straight Codable decode), so every step gets the rules in stepFromDict.
+        // The model may wrap JSON in markdown fences or return loosely typed values.
         guard let raw = String(data: data, encoding: .utf8) else {
             throw APIError.decodingError
         }
@@ -31,7 +26,8 @@ enum PlanParser {
         }
 
         guard !steps.isEmpty else { throw APIError.decodingError }
-        return GuidePlan(task: task, app: app, steps: steps)
+        let title = (object["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return GuidePlan(task: task, app: app, steps: steps, title: title?.isEmpty == false ? title : nil)
     }
 
     /// Builds a Step from a loosely-typed dictionary (shared by plan + replan).
@@ -48,9 +44,16 @@ enum PlanParser {
         let targetLabel = (dict["targetLabel"] as? String) ?? ""
         let elementDescription = (dict["elementDescription"] as? String) ?? findDescription
 
+        // A step that names its target ("Sai") points at it and has the click checked; only an
+        // unnamed pick ("any photo") may advance on any click. An info "click Sai" becomes a click.
+        let anyClick = (dict["advanceOnAnyClick"] as? Bool) ?? false
+        let named = !targetLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let advanceOnAnyClick = anyClick && !named
+
         // action defaults to "click" unless specified.
         let actionRaw = (dict["action"] as? String)?.lowercased() ?? "click"
-        let action = StepAction(rawValue: actionRaw) ?? .click
+        let parsedAction = StepAction(rawValue: actionRaw) ?? .click
+        let action: StepAction = anyClick && named && parsedAction == .info ? .click : parsedAction
         let key = dict["key"] as? String
         let region = ScreenRegion(lenient: dict["screenRegion"] as? String)
         let targetTypeRaw = (dict["targetType"] as? String)?.lowercased() ?? "text"
@@ -61,7 +64,6 @@ enum PlanParser {
         let autoAdvanceSeconds = (dict["autoAdvanceSeconds"] as? Double)
             ?? (dict["autoAdvanceSeconds"] as? NSNumber)?.doubleValue ?? 0
         let silent = (dict["silent"] as? Bool) ?? false
-        let advanceOnAnyClick = (dict["advanceOnAnyClick"] as? Bool) ?? false
         // Screen-reader name (aria-label / AXDescription) the planner provides for
         // icon targets, so the resolver can deep-search the AX tree for it directly.
         let accessibleName = (dict["accessibleName"] as? String)
