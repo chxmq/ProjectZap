@@ -151,7 +151,7 @@ assets/             brand artwork
   - the tests.
 
 ## Technologies
-Swift, SwiftUI, AppKit, ScreenCaptureKit, Vision, Accessibility API, Speech, AVFoundation; Gemini, Claude, OpenAI, Groq and Ollama APIs. No third-party Swift packages.
+Swift, SwiftUI, AppKit, ScreenCaptureKit, Vision, Accessibility API, Speech, AVFoundation; Gemini, Claude, OpenAI, Groq and Ollama APIs. The notch runs on [DynamicNotchKit](https://github.com/MrKai77/DynamicNotchKit) (MIT), the one third-party Swift package.
 
 Pick the AI provider in Settings → AI Provider. Every call goes to the provider you picked, with your own key; Ollama and local servers need none. Models as of December 2026, in one place: `Sources/Zap/Platform/ModelClient.swift`.
 
