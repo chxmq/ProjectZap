@@ -17,31 +17,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             _ = SFSpeechRecognizer(locale: Locale.current)
         }
 
+        // One way in. The notch panel never takes focus from the app Zap reads.
         HotkeyManager.shared.register(actions: [
-            .toggleHUD: { [weak coordinator] in
-                NSApp.activate(ignoringOtherApps: true)
-                coordinator?.toggleHUD()
-            },
-            .captureContext: { [weak coordinator] in
-                NSApp.activate(ignoringOtherApps: true)
-                Task { await coordinator?.toggleContextMode() }
-            },
-            .ask: { [weak coordinator] in
-                NSApp.activate(ignoringOtherApps: true)
-                coordinator?.showAskMode()
-            },
-            .live: { [weak coordinator] in
-                NSApp.activate(ignoringOtherApps: true)
-                coordinator?.toggleLiveMode()
-            },
-            // The guide reads the app the learner is in, so it must not take focus first.
-            .liveGuide: { WayloModule.showGuide() },
-            .study: { [weak coordinator] in coordinator?.showStudy() },
+            .study: { ZapNotch.shared.open() },
+            .liveGuide: { ZapNotch.shared.open() },
         ])
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak coordinator] in
-            NSApp.activate(ignoringOtherApps: true)
-            coordinator?.toggleHUD()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            ZapNotch.shared.open()
         }
     }
 }

@@ -10,14 +10,8 @@ struct ZapApplication: App {
 
     var body: some Scene {
         MenuBarExtra {
-            Button("Show Zap  ⌘⇧;") {
-                NSApp.activate(ignoringOtherApps: true)
-                appDelegate.coordinator.toggleHUD()
-            }
-            Button("Guide me in any app  ⌘⇧G") { WayloModule.showGuide() }
-            Button("Study a doubt  ⌘⇧Space") { appDelegate.coordinator.showStudy() }
-            Button("Revision Log") { appDelegate.coordinator.openRevision() }
-            Button("Permissions…") { appDelegate.coordinator.openPermissionsWindow() }
+            Button("Open Zap  ⌘⇧Space") { ZapNotch.shared.open() }
+            Button("History") { ZapNotch.shared.open(.history) }
             Divider()
             Button("Settings…") {
                 NSApp.activate(ignoringOtherApps: true)

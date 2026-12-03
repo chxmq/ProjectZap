@@ -464,7 +464,7 @@ struct HUDView: View {
             FooterDot()
             TextLink("Study") { coordinator.showStudy() }
             FooterDot()
-            TextLink("History") { coordinator.openSettingsWindow(initialTab: .history) }
+            TextLink("History") { ZapNotch.shared.open(.history) }
             FooterDot()
             TextLink("Settings") { coordinator.openSettingsWindow() }
             FooterDot()

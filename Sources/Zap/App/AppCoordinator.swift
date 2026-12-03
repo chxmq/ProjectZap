@@ -26,7 +26,7 @@ final class AppCoordinator: ObservableObject {
     @Published var showPermissions = false
     @Published var showSettings = false
 
-    let study = StudySession()
+    var study: StudySession { ZapNotch.shared.study }
     private var studyPanel: FloatingPanel<StudyPanelView>?
     private var revisionWindow: NSWindow?
     private var hudPanel: FloatingPanel<HUDView>?
@@ -91,6 +91,15 @@ final class AppCoordinator: ObservableObject {
 
     /// The panel is non-activating, so the student's app keeps focus and can be read as it is.
     func showStudy() {
+        ZapNotch.shared.open()
+    }
+
+    /// History lives in the notch panel now.
+    func showHistory() {
+        ZapNotch.shared.open(.history)
+    }
+
+    func showStudyPanel() {
         if studyPanel == nil {
             studyPanel = FloatingPanel(size: NSSize(width: 420, height: 560)) { [study] in
                 StudyPanelView(
@@ -743,7 +752,7 @@ final class AppCoordinator: ObservableObject {
             chatboxPanel?.orderOut(nil)
             return .featureLaunched(tag: .focus, feedback: "Focus mode activated. All Zap panels hidden. Use your hotkey to bring Zap back.")
         case .showHistory:
-            openSettingsWindow(initialTab: .history)
+            showHistory()
             return .featureLaunched(tag: .history, feedback: "Opened your conversation history.")
         case .showHelp:
             let helpText = """
@@ -1097,7 +1106,7 @@ final class AppCoordinator: ObservableObject {
             chatboxPanel?.orderOut(nil)
             return true
         case .showHistory:
-            openSettingsWindow(initialTab: .history)
+            showHistory()
             return true
         case .showHelp:
             return true
