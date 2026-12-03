@@ -17,6 +17,8 @@ enum ZapTheme {
     static let amber = Color(red: 1.0, green: 0.643, blue: 0.369)      // #ffa45e
     static let plasma = Color(red: 0.788, green: 0.396, blue: 1.0)     // #c965ff
     static let aurora = Color(red: 0.431, green: 0.906, blue: 0.718)   // #6ee7b7
+    /// Label colour on Mars and amber fills (white is too faint there).
+    static let onMars = Color(red: 0.102, green: 0.051, blue: 0.059)   // #1a0d0f
 
     // Convenience gradients
     static let marsGradient = LinearGradient(

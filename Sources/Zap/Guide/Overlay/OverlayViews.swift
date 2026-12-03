@@ -183,7 +183,7 @@ struct CandidateBadgeView: View {
                 .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: pulse)
             Text("\(number)")
                 .font(.system(size: 17, weight: .bold))
-                .foregroundColor(ZapTheme.ink)
+                .foregroundColor(ZapTheme.onMars)
         }
         .frame(width: 56, height: 56)
         .onAppear { pulse = true }

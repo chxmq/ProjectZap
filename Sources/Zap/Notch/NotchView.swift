@@ -464,7 +464,7 @@ private struct InputField: View {
                 Button(action: onSend) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(text.isEmpty ? ZapTheme.inkFaint : ZapTheme.onMars)
                         .frame(width: 28, height: 28)
                         .background(Circle().fill(text.isEmpty ? Color.white.opacity(0.12) : ZapTheme.mars))
                 }
@@ -589,7 +589,7 @@ private struct PrimaryButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(ZapTheme.onMars)
                 .padding(.horizontal, 13)
                 .frame(height: 32)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(ZapTheme.marsGradient))
