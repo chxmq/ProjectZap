@@ -7,10 +7,14 @@ let package = Package(
     products: [
         .executable(name: "Zap", targets: ["Zap"]),
     ],
+    dependencies: [
+        // The notch window, its shape and its expanded/compact/hidden states.
+        .package(url: "https://github.com/MrKai77/DynamicNotchKit", exact: "1.1.0"),
+    ],
     targets: [
         .executableTarget(
             name: "Zap",
-            dependencies: [],
+            dependencies: ["DynamicNotchKit"],
             path: "Sources/Zap",
             exclude: ["Resources"],
             linkerSettings: [
@@ -24,7 +28,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ZapTests",
-            dependencies: ["Zap"],
+            dependencies: ["Zap", "DynamicNotchKit"],
             path: "Tests/ZapTests"
         ),
     ]
