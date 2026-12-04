@@ -160,7 +160,9 @@ def eval_section(runs_dir):
 
 
 def live_section(events_path):
-    events = read_jsonl(events_path)
+    # The app rotates events.jsonl to events.1.jsonl at 5 MB; read both, oldest first.
+    rotated = events_path[:-len(".jsonl")] + ".1.jsonl" if events_path.endswith(".jsonl") else None
+    events = (read_jsonl(rotated) if rotated else []) + read_jsonl(events_path)
     usage = [e for e in events if e.get("type") == "usage"]
     steps = [e for e in events if e.get("type") == "step"]
     tasks = [e for e in events if e.get("type") == "task"]

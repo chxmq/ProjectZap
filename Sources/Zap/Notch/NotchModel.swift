@@ -107,9 +107,17 @@ final class NotchModel: ObservableObject {
         // Set before planning: the start notification is recorded inside GuideModule.guide. Cleared after,
         // so a plan that never started cannot hand this answer to a later guide.
         guideOrigin = origin.map { ($0, task) }
-        defer { planning = false; guideOrigin = nil }
-        await GuideModule.guide(task: task)
+        defer { planning = false; guideOrigin = nil; planTask = nil }
+        let plan = Task { await GuideModule.guide(task: task) }
+        planTask = plan
+        await plan.value
     }
+
+    /// The plan in flight, held so Esc can cancel it.
+    private var planTask: Task<Void, Never>?
+
+    /// Esc while planning: stops the plan (and its paid model call); GuideModule.guide then ends quietly.
+    func cancelPlanning() { planTask?.cancel() }
 
     /// Back to the empty field, clearing any answer and its ring on screen.
     func clear() {

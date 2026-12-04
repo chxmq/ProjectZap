@@ -6,7 +6,13 @@ import AppKit
 /// fixture is a finished task with the labels its steps used. Saved on this Mac only; an eval run
 /// that names this folder in ZAP_EVAL_FIXTURES sends its screenshots to the chosen provider.
 enum EvalHarvest {
-    static var isOn: Bool { UserDefaults.standard.bool(forKey: "zap.eval.harvest") }
+    static var isOn: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "zap.eval.harvest")
+        #else
+        false  // A release build never saves screenshots, whatever flag a user or old build left set.
+        #endif
+    }
 
     static let folder = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/ZapEval/fixtures", isDirectory: true)

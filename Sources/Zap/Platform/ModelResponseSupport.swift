@@ -16,6 +16,17 @@ enum LLMErrorParsing {
         return "HTTP \(status)"
     }
 
+    /// A cloud call that never got a reply; nil leaves other network errors as they are.
+    static func networkMessage(for error: URLError, provider: LLMBackend) -> String? {
+        switch error.code {
+        case .notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .dnsLookupFailed:
+            "You're offline. Zap needs the internet for \(provider.displayName), or pick a local model in Settings → AI Provider."
+        case .timedOut:
+            "\(provider.displayName) took too long to answer. Try again, or pick a faster model in Settings."
+        default: nil
+        }
+    }
+
     /// Best-effort extraction of the `message` field from an error body.
     private static func extractRawMessage(from data: Data) -> String? {
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }

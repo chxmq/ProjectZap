@@ -27,6 +27,19 @@ final class OverlayWindowController: NSWindowController {
         NotchModel.shared.clearStatus()
     }
 
+    private var lastAnnouncement: (text: String, at: Date)?
+
+    /// The overlay ignores the mouse and is invisible to VoiceOver, so speak the step through it.
+    /// The box watcher redraws the same step: repeats within 2 s of the last call stay quiet.
+    private func announce(_ text: String) {
+        guard NSWorkspace.shared.isVoiceOverEnabled, !text.isEmpty else { return }
+        let now = Date()
+        defer { lastAnnouncement = (text, now) }
+        if let last = lastAnnouncement, last.text == text, now.timeIntervalSince(last.at) < 2 { return }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
     private convenience init() {
         let overlayWindow = OverlayWindow()
         self.init(window: overlayWindow)
@@ -41,6 +54,7 @@ final class OverlayWindowController: NSWindowController {
     /// Fly the orb to the given point, where it becomes a ring with an optional
     /// caption just below. `axPoint` is in AX (top-left origin) global coordinates.
     func showDot(at axPoint: CGPoint, caption: String = "") {
+        announce(caption) // spoken, so it ignores the on-screen captions setting
         let caption = OverlayPreferences.captions ? caption : ""
         let primary = ScreenCoordinates.primaryScreen?.frame ?? .zero
 
@@ -66,6 +80,7 @@ final class OverlayWindowController: NSWindowController {
     /// Show a bouncing up/down arrow at the scroll bar, prompting the user to
     /// scroll to reveal an off-screen target. `axPoint` is the scroll-bar anchor.
     func showScrollArrow(at axPoint: CGPoint, down: Bool, caption: String) {
+        announce(caption)
         let clamped = ScreenCoordinates.clampToScreens(axPoint)
         DebugLogger.logCoordinate("SCROLL", point: clamped, context: "arrow down=\(down)")
         present(view: AnyView(ScrollArrowView(down: down, caption: caption)),
@@ -76,6 +91,7 @@ final class OverlayWindowController: NSWindowController {
     /// bounds, with the instruction below — a clickable AREA instead of a bare point.
     /// `axRect` is the element's frame in AX (top-left origin) global coords.
     func showHighlight(axRect: CGRect, caption: String) {
+        announce(caption)
         let caption = OverlayPreferences.captions ? caption : ""
         fly(to: axRect.insetBy(dx: -6, dy: -6), corner: 9, caption: caption)
         DebugLogger.log("DOT", "highlight box \(Int(axRect.width))x\(Int(axRect.height)) at (\(Int(axRect.midX)),\(Int(axRect.midY)))")
@@ -123,6 +139,7 @@ final class OverlayWindowController: NSWindowController {
         DebugLogger.log("DOT", "candidate badges shown: \(axPoints.count)")
 
         NotchModel.shared.showStatus(caption)
+        announce(caption)
         window.orderFrontRegardless()
     }
 
@@ -132,6 +149,7 @@ final class OverlayWindowController: NSWindowController {
     func showBanner(_ text: String, autoDismissAfter seconds: TimeInterval? = nil) {
         hideDot()
         NotchModel.shared.showStatus(text, autoDismissAfter: seconds)
+        announce(text)
     }
 
     /// Places a SwiftUI overlay view centered horizontally on an AX point, with

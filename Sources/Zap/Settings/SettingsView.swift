@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 // MARK: - SettingsView with sidebar layout
@@ -81,6 +82,13 @@ struct SettingsView: View {
             withTransaction(instant) { selected = tab }
             SettingsWindowHandle.shared.requestedTab = nil
         }
+    }
+
+    /// "Version X (build Y)" from a bundle's info dictionary; `swift run` has no version keys.
+    static func versionLine(_ info: [String: Any]?) -> String {
+        guard let version = info?["CFBundleShortVersionString"] as? String, !version.isEmpty else { return "development build" }
+        guard let build = info?["CFBundleVersion"] as? String, !build.isEmpty else { return "Version \(version)" }
+        return "Version \(version) (build \(build))"
     }
 
     /// The new page fades in rising a few points; the old one only fades, and quickly.
@@ -1410,6 +1418,9 @@ private struct OverlaySection: View {
     @AppStorage(OverlayPreferences.kokoroVoiceKey) private var kokoroVoice = "af_heart"
     @AppStorage(LanguagePreference.defaultsKey) private var language = LanguagePreference.english
     @ObservedObject private var kokoro = KokoroVoice.shared
+    // macOS keeps the login item, so read it here rather than storing a copy that can drift.
+    @State private var openAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -1429,12 +1440,18 @@ private struct OverlaySection: View {
                         Text("The language you speak to Zap and hear back. If macOS has no speech model for it, listening stays in English.")
                             .font(.system(size: 12)).foregroundStyle(ZapTheme.inkSoft)
                             .fixedSize(horizontal: false, vertical: true)
+                        // Only ~10 of Zap's own phrases are translated so far.
+                        if language != .english {
+                            Text("Beta: steps from the AI follow your language; some of Zap's own phrases are still in English.")
+                                .font(.system(size: 12)).foregroundStyle(ZapTheme.inkSoft)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     Spacer(minLength: 0)
                     Picker("Language", selection: $language) {
                         Text("English").tag(LanguagePreference.english)
-                        Text("हिन्दी · Hindi").tag(LanguagePreference.hindi)
-                        Text("ਪੰਜਾਬੀ · Punjabi").tag(LanguagePreference.punjabi)
+                        Text("हिन्दी · Hindi (beta)").tag(LanguagePreference.hindi)
+                        Text("ਪੰਜਾਬੀ · Punjabi (beta)").tag(LanguagePreference.punjabi)
                     }
                     .labelsHidden()
                     .fixedSize()
@@ -1447,7 +1464,30 @@ private struct OverlaySection: View {
                 Divider().opacity(0.08)
                 toggle("Help less as I learn", "Full steps the first times, then a short cue, then you try first and Zap points only if you wait.", $fading)
             }
+            GroupCard {
+                toggle("Open Zap at login", "Start Zap in the notch when you log in to this Mac.",
+                       Binding(get: { openAtLogin }, set: setOpenAtLogin))
+                if let loginError {
+                    Text(loginError)
+                        .font(.system(size: 11))
+                        .foregroundStyle(ZapTheme.mars)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
+    }
+
+    private func setOpenAtLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            loginError = nil
+        } catch {
+            loginError = "Could not change this: \(error.localizedDescription)"
+        }
+        let status = SMAppService.mainApp.status
+        openAtLogin = status == .enabled
+        // Switched off earlier in System Settings: only the user can allow it again there.
+        if on, status == .requiresApproval { loginError = "Allow Zap in System Settings → General → Login Items." }
     }
 
     /// The Apple voice, or Kokoro: more natural, English only, downloaded once and run on this Mac.
@@ -1678,6 +1718,14 @@ private struct PrivacySection: View {
                     text: "None. Zap has no analytics, no crash reporter, no remote configuration."
                 )
             }
+            HStack {
+                Spacer()
+                GhostButton(title: "Show logs in Finder", action: revealLogs)
+            }
+            Text(SettingsView.versionLine(Bundle.main.infoDictionary))
+                .font(.system(size: 11))
+                .foregroundStyle(ZapTheme.inkSoft)
+                .textSelection(.enabled)
         }
     }
 
@@ -1697,5 +1745,12 @@ private struct PrivacySection: View {
             }
         }
         .padding(.vertical, 6)
+    }
+
+    private func revealLogs() {
+        let file = DebugLogger.logFileURL
+        // The file may have been deleted since launch; then show its folder.
+        let target = FileManager.default.fileExists(atPath: file.path) ? file : DebugLogger.logFolder
+        NSWorkspace.shared.activateFileViewerSelecting([target])
     }
 }

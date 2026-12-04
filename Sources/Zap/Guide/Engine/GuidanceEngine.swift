@@ -101,6 +101,8 @@ final class GuidanceEngine: ObservableObject {
     /// change in it re-found this step's target.
     private var watchPixels: [UInt8]?
     private var pixelRefinds = 0
+    /// When this step's first box went up; screenshot checks stop GuideConfig.screenCheckWindow after it.
+    private var stepBoxSince: Date?
     /// How the shown step ended, in words, for History ("you clicked “File”").
     private var stepEnd = ""
     /// This run step by step, and how it ended, for History.
@@ -1100,7 +1102,12 @@ final class GuidanceEngine: ObservableObject {
         var shownFrame = frame
         var ticks = 0
         watchPixels = nil
-        Task { await self.screenCheck(token: token, stepIndex: stepIndex) }   // the "as shown" look
+        // From the step's first box, so a re-find does not restart the window.
+        let boxSince = stepBoxSince ?? Date()
+        stepBoxSince = boxSince
+        if Self.shouldScreenCheck(elapsed: Date().timeIntervalSince(boxSince), refinds: pixelRefinds) {
+            Task { await self.screenCheck(token: token, stepIndex: stepIndex) }   // the "as shown" look
+        }
         scrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] _ in
             Task { @MainActor in self?.lastScrollAt = Date() }
         }
@@ -1111,7 +1118,7 @@ final class GuidanceEngine: ObservableObject {
                       stepIndex == self.currentStepIndex else { self.stopBoxWatch(); return }
                 guard TargetAppTracker.shared.targetPID == pid else { return }
                 ticks += 1
-                if ticks % 5 == 0, self.pixelRefinds < 3 {   // every 2.5 s
+                if ticks % 5 == 0, Self.shouldScreenCheck(elapsed: Date().timeIntervalSince(boxSince), refinds: self.pixelRefinds) {   // every 2.5 s
                     Task { await self.screenCheck(token: token, stepIndex: stepIndex) }
                 }
                 if let element {
@@ -1139,7 +1146,8 @@ final class GuidanceEngine: ObservableObject {
     /// Every 2.5 s while a box shows: a fresh screenshot of the target's window (it stays on this
     /// Mac). A real change there that the AX checks can't see (a new page, a pop-up drawn inside
     /// it, content that moved) finds the target again. Video or animation would change it every
-    /// time, so at most 3 such re-finds per step.
+    /// time, so at most 3 such re-finds per step; and only in the step's first 2 minutes of
+    /// showing, so a box left up for hours does not screenshot all that time.
     private func screenCheck(token: Int, stepIndex: Int) async {
         guard let capture = await ScreenCapturer.shared.captureActiveScreen(scale: 0.25),
               isRunning, state == .showing, token == locateToken, stepIndex == currentStepIndex else { return }
@@ -1151,6 +1159,12 @@ final class GuidanceEngine: ObservableObject {
         guard !ScreenCapturer.framesMatch(shown, pixels) else { return }
         pixelRefinds += 1
         refind("the screen changed (\(pixelRefinds)/3)")
+    }
+
+    /// Whether a shown box still gets screenshot checks: only for the step's first
+    /// GuideConfig.screenCheckWindow seconds, and until 3 of them have re-found the target.
+    static func shouldScreenCheck(elapsed: TimeInterval, refinds: Int) -> Bool {
+        elapsed < GuideConfig.screenCheckWindow && refinds < 3
     }
 
     /// A window's place on its screen as fractions (0–1), or nil when it is mostly off that screen.
@@ -2075,6 +2089,7 @@ final class GuidanceEngine: ObservableObject {
             stepEnd = ""
             coverHandled = false
             pixelRefinds = 0
+            stepBoxSince = nil
         }
     }
 

@@ -4,10 +4,24 @@ import Speech
 import AVFoundation
 
 /// Permission setup, opened from the notch's Allow button: each permission Zap
-/// uses, with LIVE status. Only Accessibility gates the Continue button.
+/// uses, then whether the AI provider is ready, with LIVE status. Only Accessibility gates the Continue button.
 struct OnboardingView: View {
     /// Called when the user continues (Accessibility granted).
     var onGranted: (() -> Void)?
+
+    /// Observed so saving a key or switching provider in Settings updates the provider row.
+    @ObservedObject private var settings = AppSettings.shared
+
+    init(onGranted: (() -> Void)? = nil) {
+        self.onGranted = onGranted
+        // Saved keys stay unread until warmed, so a returning user's key would otherwise show as missing.
+        AppSettings.shared.warmAPIKeyCache()
+    }
+
+    /// A local provider needs no key; a cloud one is ready once its key is saved.
+    static func providerReady(_ backend: LLMBackend, apiKey: String?) -> Bool {
+        !backend.needsAPIKey || apiKey?.isEmpty == false
+    }
 
     @State private var axGranted = AXIsProcessTrusted()
     @State private var screenGranted = ScreenRecordingPermission.isGranted
@@ -63,6 +77,16 @@ struct OnboardingView: View {
                         // Prompts used up: open the pane for whichever is still off.
                         openPane(mic == .authorized ? "Privacy_SpeechRecognition" : "Privacy_Microphone")
                     }
+                }
+                PermissionRow(
+                    granted: Self.providerReady(settings.llmBackend, apiKey: settings.apiKey),
+                    title: "AI provider",
+                    detail: Self.providerReady(settings.llmBackend, apiKey: settings.apiKey)
+                        ? "Using \(settings.llmBackend.displayName)"
+                        : "Add your \(settings.llmBackend.displayName) API key, or pick a local model",
+                    buttonTitle: "Open Settings"
+                ) {
+                    SettingsWindow.show(tab: .provider)
                 }
             }
             .padding(14)

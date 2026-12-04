@@ -120,6 +120,8 @@ enum ModelClient {
     @MainActor static var callBudget: Int?
     /// Tokens and time of the last answered call, read by the eval right after its call.
     @MainActor static var lastUsage: (input: Int, output: Int, ms: Int, model: String)?
+    /// Whether each Ollama model ("<base URL> <model>") takes images, asked once per app session.
+    @MainActor private static var ollamaSeesImages: [String: Bool] = [:]
 
     @MainActor private static func spendCall() -> Bool {
         guard let left = callBudget else { return true }
@@ -150,7 +152,13 @@ enum ModelClient {
         // Zap reads the screen: a local model that can't take images would answer blind.
         if provider == .ollama, !request.images.isEmpty, let ollama = OllamaService(baseString: route.ollamaBaseURL) {
             let model = job.models(for: provider, chosen: route.chosenModel)[0]
-            if (try? await ollama.seesImages(model)) == false {
+            let key = "\(route.ollamaBaseURL) \(model)"
+            var sees = await MainActor.run { ollamaSeesImages[key] }
+            if sees == nil, let answer = try? await ollama.seesImages(model, session: session) {
+                sees = answer
+                await MainActor.run { ollamaSeesImages[key] = answer }   // a failed or unclear lookup is asked again
+            }
+            if sees == false {
                 throw ZapError("\(model) can't read images, and Zap works from your screen. Pick a vision model such as \(LLMBackend.ollama.defaultModel) in Settings → AI Provider.")
             }
         }
@@ -161,6 +169,7 @@ enum ModelClient {
                 throw ZapError("The \(provider.displayName) address in Settings is not a valid URL.")
             }
             for includeOptional in [true, false] {
+                try Task.checkCancellation()
                 var urlRequest = URLRequest(url: url)
                 urlRequest.httpMethod = "POST"
                 // A laptop model reads an 8K-token prompt or a full screenshot far slower than a cloud one.
@@ -212,12 +221,15 @@ enum ModelClient {
                     break
                 } catch let error as ZapError {
                     throw error
+                } catch let error where Task.isCancelled || (error as? URLError)?.code == .cancelled {
+                    throw error   // the user stopped: handing over would bill another model
                 } catch let error as URLError where !provider.needsAPIKey {
                     lastError = ZapError("Zap couldn't reach \(provider.displayName) at \(url.host ?? url.absoluteString). Is it running? (\(error.localizedDescription))")
                     break
                 } catch {
                     DebugLogger.log("MODEL", "\(job) \(provider.rawValue)/\(model) failed: \(error.localizedDescription)")
-                    lastError = error
+                    lastError = (error as? URLError).flatMap { LLMErrorParsing.networkMessage(for: $0, provider: provider) }
+                        .map(ZapError.init) ?? error
                     break
                 }
             }

@@ -1,16 +1,21 @@
 import AppKit
+import MetricKit
 import Speech
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, MXMetricManagerSubscriber {
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
     }
+
+    /// Log lines are written on a background queue; keep the last ones on a normal quit.
+    func applicationWillTerminate(_ notification: Notification) { DebugLogger.flush() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // AX calls and the key event tap share the main thread; set on the system-wide
         // element this is the global AX timeout (default ~6 s), so a hung app cannot stall all input.
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5)
+        MXMetricManager.shared.add(self)
         GuideModule.start()
         // Load Kokoro now so the first line is not read by the Apple voice while it loads.
         if OverlayPreferences.speak, OverlayPreferences.useKokoro() { KokoroVoice.shared.prepare() }
@@ -29,6 +34,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .history: { NotchModel.shared.open(.history) },
         ])
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { NotchModel.shared.open() }
+    }
+
+    /// Crash and hang reports from MetricKit (the OS sends them on a later launch); kept on this Mac only.
+    nonisolated func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        DebugLogger.saveDiagnostics(payloads.map { $0.jsonRepresentation() },
+                                    in: DebugLogger.logFolder.appendingPathComponent("diagnostics", isDirectory: true))
     }
 
     /// Clicking Zap in the Dock opens the notch panel.

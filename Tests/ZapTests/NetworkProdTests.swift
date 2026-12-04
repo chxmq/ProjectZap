@@ -51,6 +51,102 @@ final class NetworkProdTests: XCTestCase {
         XCTAssertEqual(event["run"] as? String, "run-d2")
         XCTAssertEqual(event["onDevice"] as? Bool, true)
     }
+
+    /// Stopping a guide must not hand over to the next model: each call there costs the user money.
+    @MainActor
+    func testCancellingStopsAfterTheRequestInFlight() async throws {
+        let settings = AppSettings.shared
+        let (backend, base) = (settings.llmBackend, settings.ollamaBaseURL)
+        settings.llmBackend = .ollama   // no key needed, so the test never reads the Keychain
+        settings.ollamaBaseURL = "http://localhost:11434"
+        defer { settings.llmBackend = backend; settings.ollamaBaseURL = base }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HangingStub.self]
+        HangingStub.started = 0
+
+        let call = Task { try await ModelClient.generate(ModelRequest(prompt: "p"), job: .plan, session: URLSession(configuration: config)) }
+        for _ in 0..<500 where HangingStub.started == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(HangingStub.started, 1, "the first request should be in flight")
+        call.cancel()
+
+        do {
+            _ = try await call.value
+            XCTFail("a cancelled call must not answer")
+        } catch {
+            XCTAssertTrue(error is CancellationError || (error as? URLError)?.code == .cancelled, "\(error)")
+        }
+        XCTAssertEqual(HangingStub.started, 1)
+    }
+
+    /// Offline or slow cloud calls read as a next step, not raw system text.
+    func testCloudNetworkErrorsReadAsANextStep() {
+        let offline = "You're offline. Zap needs the internet for Google Gemini, or pick a local model in Settings → AI Provider."
+        for code: URLError.Code in [.notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .dnsLookupFailed] {
+            XCTAssertEqual(LLMErrorParsing.networkMessage(for: URLError(code), provider: .gemini), offline, "\(code)")
+        }
+        XCTAssertEqual(LLMErrorParsing.networkMessage(for: URLError(.timedOut), provider: .anthropic),
+                       "Anthropic took too long to answer. Try again, or pick a faster model in Settings.")
+        XCTAssertNil(LLMErrorParsing.networkMessage(for: URLError(.badServerResponse), provider: .openAI))
+    }
+
+    /// Ollama's /api/show is asked once per address and model, not before every screenshot; a failed lookup is asked again.
+    @MainActor
+    func testOllamaVisionCheckIsAskedOnceAnswered() async throws {
+        let settings = AppSettings.shared
+        let (backend, base) = (settings.llmBackend, settings.ollamaBaseURL)
+        settings.llmBackend = .ollama
+        settings.ollamaBaseURL = "http://localhost:11434/\(UUID().uuidString)"   // fresh: the cache outlives one test
+        defer { settings.llmBackend = backend; settings.ollamaBaseURL = base }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [VisionStub.self]
+        let session = URLSession(configuration: config)
+        let request = ModelRequest(prompt: "p", images: [.init(base64: "AAAA", mimeType: "image/png")])
+
+        VisionStub.showStatus = 500
+        for _ in 0..<2 { _ = try await ModelClient.generate(request, job: .pick, session: session) }
+        XCTAssertEqual(VisionStub.shows, 2, "a failed lookup is asked again")
+        VisionStub.showStatus = 200
+        for _ in 0..<3 { _ = try await ModelClient.generate(request, job: .pick, session: session) }
+        XCTAssertEqual(VisionStub.shows, 3, "an answer holds for the session")
+    }
+}
+
+/// Ollama: /api/show answers `showStatus` with vision, /api/chat answers "ok".
+private final class VisionStub: URLProtocol {
+    private static let lock = NSLock()
+    private static var _shows = 0, _showStatus = 200
+    static var shows: Int { lock.withLock { _shows } }
+    static var showStatus: Int {
+        get { lock.withLock { _showStatus } }
+        set { lock.withLock { _showStatus = newValue } }
+    }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let isShow = request.url?.path.hasSuffix("/api/show") == true
+        if isShow { Self.lock.withLock { Self._shows += 1 } }
+        let status = isShow ? Self.showStatus : 200
+        let body = isShow ? #"{"capabilities":["completion","vision"]}"# : #"{"message":{"content":"ok"}}"#
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+/// Never answers, so a request stays in flight until it is cancelled.
+private final class HangingStub: URLProtocol {
+    private static let lock = NSLock()
+    private static var _started = 0
+    static var started: Int {
+        get { lock.withLock { _started } }
+        set { lock.withLock { _started = newValue } }
+    }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { Self.started += 1 }
+    override func stopLoading() {}
 }
 
 /// Answers every request with a 200 whose body is not a model reply.

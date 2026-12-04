@@ -13,6 +13,8 @@ enum GuideConfig {
     /// Longest plan and replan kept; the prompts ask for these limits, the parser enforces them.
     static let maxPlanSteps = 15
     static let maxReplanSteps = 8
+    /// Seconds a step's box may show before its every-2.5 s screenshot checks stop (the AX checks go on).
+    static let screenCheckWindow: TimeInterval = 120
 
     /// Apps whose screen never goes to a cloud model (matched as lowercase substrings of the
     /// bundle ID, since vendors change IDs between versions). A local model still works.

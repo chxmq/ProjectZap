@@ -192,14 +192,29 @@ final class GuideMemory: @unchecked Sendable {
         task.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
+    /// Past these counts entries go on save, so the file can't grow forever.
+    static let planCap = 200
+    static let labelCap = 2000
+
     func plan(for task: String) -> GuidePlan? { read { $0.plans[Self.taskKey(task)] } }
-    func savePlan(_ plan: GuidePlan, for task: String) { write { $0.plans[Self.taskKey(task)] = plan } }
+    func savePlan(_ plan: GuidePlan, for task: String) {
+        let key = Self.taskKey(task)
+        write { $0.plans[key] = plan; Self.trim(&$0.plans, to: Self.planCap, keeping: key) }
+    }
     func forgetPlan(_ task: String) { write { $0.plans[Self.taskKey(task)] = nil } }
     /// Labels stay: they are keyed by app and step, not by the task the user typed.
     func forgetAllPlans() { write { $0.plans = [:] } }
 
     func label(app: String, step: String) -> String? { read { $0.labels["\(app)|\(step)"] } }
-    func saveLabel(_ label: String, app: String, step: String) { write { $0.labels["\(app)|\(step)"] = label } }
+    func saveLabel(_ label: String, app: String, step: String) {
+        let key = "\(app)|\(step)"
+        write { $0.labels[key] = label; Self.trim(&$0.labels, to: Self.labelCap, keeping: key) }
+    }
+
+    // shortcut: plans and labels carry no date, so past the cap arbitrary ones go (never the one just saved); add a learned-at date if users hit the cap.
+    private static func trim<V>(_ entries: inout [String: V], to cap: Int, keeping key: String) {
+        for old in entries.keys.filter({ $0 != key }).prefix(max(0, entries.count - cap)) { entries[old] = nil }
+    }
 
     private func read<T>(_ body: (Store) -> T) -> T {
         lock.lock(); defer { lock.unlock() }

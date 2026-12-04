@@ -36,6 +36,8 @@ final class DebugLogger {
         return url
     }()
     private static let fileLock = NSLock()
+    /// Serial, so lines land in call order; keeps disk I/O off the main thread and the event tap.
+    private static let writeQueue = DispatchQueue(label: "com.zap.app.debuglog", qos: .utility)
     private static let fileHandle: FileHandle? = {
         guard let h = try? FileHandle(forWritingTo: logFileURL) else { return nil }
         h.seekToEndOfFile()
@@ -49,9 +51,7 @@ final class DebugLogger {
         let line = "\(timeFormatter.string(from: Date())) [\(tag)] \(message)"
 
         // Append to the on-disk trace (Release included — that's the point).
-        fileLock.lock()
-        fileHandle?.write((line + "\n").data(using: .utf8) ?? Data())
-        fileLock.unlock()
+        writeQueue.async { fileHandle?.write((line + "\n").data(using: .utf8) ?? Data()) }
 
         #if DEBUG
         // Mirror to stderr for Xcode console runs; skipped in Release so
@@ -59,6 +59,9 @@ final class DebugLogger {
         FileHandle.standardError.write("[Zap][\(tag)] \(message)\n".data(using: .utf8) ?? Data())
         #endif
     }
+
+    /// Waits until every queued log() line is on disk.
+    static func flush() { writeQueue.sync {} }
 
     /// Logs ONLY while a guide is running. For continuous observers
     /// (frontmost-app tracking) that would otherwise write an idle-time
@@ -91,6 +94,32 @@ final class DebugLogger {
     static var runID = ""
     /// shortcut: global last-hit layer; upgrade to a Resolution.layer field if resolves ever overlap
     static var lastHitLayer = ""
+    /// Past this, the first event of a launch moves events.jsonl to events.1.jsonl.
+    static let eventsMaxBytes = 5 * 1024 * 1024
+    private static var eventsSizeChecked = false
+
+    /// Moves `url` to <name>.1.<ext> (replacing an older one) when it is over `limit` bytes.
+    static func rotateIfLarge(_ url: URL, limit: Int) {
+        let fm = FileManager.default
+        guard let size = (try? fm.attributesOfItem(atPath: url.path))?[.size] as? Int, size > limit else { return }
+        let old = url.deletingPathExtension().appendingPathExtension("1").appendingPathExtension(url.pathExtension)
+        try? fm.removeItem(at: old)
+        try? fm.moveItem(at: url, to: old)
+    }
+
+    /// Writes each crash/hang report as <ms>-<i>.json in `folder`, then keeps only the newest `keep` .json files.
+    static func saveDiagnostics(_ reports: [Data], in folder: URL, keep: Int = 20, now: Date = Date()) {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let stamp = Int(now.timeIntervalSince1970 * 1000)
+        for (i, data) in reports.enumerated() {
+            try? data.write(to: folder.appendingPathComponent("\(stamp)-\(i).json"), options: .atomic)
+        }
+        let names = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? [])
+            .filter { $0.hasSuffix(".json") }
+            .sorted { $0.compare($1, options: .numeric) == .orderedAscending }  // numeric: "1000-9" before "1000-10"
+        for name in names.dropLast(keep) { try? fm.removeItem(at: folder.appendingPathComponent(name)) }
+    }
 
     static func event(_ type: String, _ fields: [String: Any]) {
         var obj = fields
@@ -99,6 +128,10 @@ final class DebugLogger {
         if obj["run"] == nil, !runID.isEmpty { obj["run"] = runID }
         guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]) else { return }
         fileLock.lock(); defer { fileLock.unlock() }
+        if !eventsSizeChecked {
+            eventsSizeChecked = true
+            rotateIfLarge(eventsURL, limit: eventsMaxBytes)
+        }
         let fm = FileManager.default
         if !fm.fileExists(atPath: eventsURL.path) {
             try? fm.createDirectory(at: eventsURL.deletingLastPathComponent(), withIntermediateDirectories: true)

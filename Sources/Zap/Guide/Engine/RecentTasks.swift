@@ -62,9 +62,12 @@ final class RecentTasks {
     }
 
     private func load() {
-        if let data = try? Data(contentsOf: recentURL),
-           let recents = try? JSONDecoder().decode([RecentTask].self, from: data) {
-            recentTasks = recents
+        guard let data = try? Data(contentsOf: recentURL) else { return }
+        guard let recents = try? JSONDecoder().decode([RecentTask].self, from: data) else {
+            // Keep the unreadable file aside so the next save can't erase it.
+            try? FileManager.default.moveItem(at: recentURL, to: recentURL.appendingPathExtension("bad-\(Int(Date().timeIntervalSince1970))"))
+            return
         }
+        recentTasks = recents
     }
 }

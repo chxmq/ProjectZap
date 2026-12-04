@@ -52,4 +52,14 @@ final class EngineProdTests: XCTestCase {
         XCTAssertTrue(ScreenCapturer.framesMatch(full, quarter))
         XCTAssertFalse(ScreenCapturer.framesMatch(quarter, quarterDialog))
     }
+
+    /// Pixel checks while a box shows stop after the step's window or its 3 screen re-finds.
+    func testScreenCheckStopsAfterWindowOrThreeRefinds() {
+        XCTAssertEqual(GuideConfig.screenCheckWindow, 120)
+        XCTAssertTrue(GuidanceEngine.shouldScreenCheck(elapsed: 0, refinds: 0))
+        XCTAssertTrue(GuidanceEngine.shouldScreenCheck(elapsed: 119, refinds: 2))
+        XCTAssertFalse(GuidanceEngine.shouldScreenCheck(elapsed: 120, refinds: 0))
+        XCTAssertFalse(GuidanceEngine.shouldScreenCheck(elapsed: 3600, refinds: 0))
+        XCTAssertFalse(GuidanceEngine.shouldScreenCheck(elapsed: 10, refinds: 3))
+    }
 }

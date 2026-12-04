@@ -49,11 +49,18 @@ enum GuideModule {
         do {
             // A fresh element list: the cached one can describe an earlier screen and invite made-up labels.
             await AXTreeReader.shared.prewarmTargetElements()
+            // Esc during the element read skips the paid plan call; Esc as the plan lands starts no guide.
+            try Task.checkCancellation()
             let plan = try await GuideClient.shared.generatePlan(
                 task: task, screenContext: ScreenContextBuilder.build(),
                 sessionContext: RecentTasks.shared.contextForPlan())
+            try Task.checkCancellation()
             OverlayWindowController.shared.hideDot()
             GuidanceEngine.shared.startGuidance(plan: plan)
+        } catch _ where Task.isCancelled {
+            // The user pressed Esc: no apology or question, just take the planning line away.
+            NotchModel.shared.clearStatus()
+            DebugLogger.log("PLAN", "plan cancelled")
         } catch let APIError.clarify(prompt, options) {
             // Vague request: ask instead of guessing; the next thing typed or said is the answer.
             pendingQuestion = (task, prompt, options, Date())
@@ -71,12 +78,16 @@ enum GuideModule {
         if !GuidanceEngine.shared.isRunning { DebugLogger.runID = "" }
     }
 
-    /// Keys the event tap owns: Esc stops a guide, holding right ⌘ (or ⌃⌥⌘V) talks,
+    /// Keys the event tap owns: Esc cancels planning or stops a guide, holding right ⌘ (or ⌃⌥⌘V) talks,
     /// ⌃⌥⌘N confirms "that click was right" or looks again for the target.
     private static func registerKeys() {
         let keys = KeyEventTap.shared
         keys.escStopAction = {
             MainActor.assumeIsolated {
+                if NotchModel.shared.planning {
+                    NotchModel.shared.cancelPlanning()
+                    return true
+                }
                 guard GuidanceEngine.shared.isRunning else { return false }
                 GuidanceEngine.shared.stopGuidance()
                 Speaker.shared.speak("Stopped.")

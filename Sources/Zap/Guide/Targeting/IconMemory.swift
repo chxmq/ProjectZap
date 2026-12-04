@@ -20,7 +20,8 @@ final class IconMemory {
     /// run we crop that exact spot and, IF the hash still matches (the icon is
     /// still there), point at it WITHOUT a vision call. A moved/changed
     /// toolbar simply fails the hash check and falls through to vision.
-    private struct LocEntry: Codable { var relX: Double; var relY: Double; var hash: String }
+    /// `at`: when it was learned (nil in files from before it was kept).
+    private struct LocEntry: Codable { var relX: Double; var relY: Double; var hash: String; var at: Date? }
     private var locations: [String: LocEntry] = [:]
     private let locFileURL: URL
     /// Fixed crop size (points) for the location hash, so learn-time and
@@ -31,8 +32,11 @@ final class IconMemory {
     /// better to miss and fall through to vision than to click the wrong icon.
     static let maxHamming = 6
 
-    private init() {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    /// Past this many spots the oldest go, so the file can't grow forever.
+    static let cap = 500
+
+    init(folder: URL? = nil) {
+        let dir = folder ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ZapGuide", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         locFileURL = dir.appendingPathComponent("icon_locations.json")
@@ -53,7 +57,9 @@ final class IconMemory {
         guard (0...1).contains(rel.x), (0...1).contains(rel.y) else { return }
         let k = key(app: app, concept: concept)
         queue.sync {
-            locations[k] = LocEntry(relX: Double(rel.x), relY: Double(rel.y), hash: String(h))
+            locations[k] = LocEntry(relX: Double(rel.x), relY: Double(rel.y), hash: String(h), at: Date())
+            for old in locations.sorted(by: { ($0.value.at ?? .distantPast) < ($1.value.at ?? .distantPast) })
+                .prefix(max(0, locations.count - Self.cap)) { locations[old.key] = nil }
             persistLocations()
         }
         DebugLogger.log("ICONMEM", "remembered LOCATION '\(concept)' in \(app) at rel (\(String(format: "%.2f", rel.x)),\(String(format: "%.2f", rel.y)))")
@@ -95,8 +101,12 @@ final class IconMemory {
         if let data = try? JSONEncoder().encode(locations) { try? data.write(to: locFileURL, options: .atomic) }
     }
     private func loadLocations() {
-        guard let data = try? Data(contentsOf: locFileURL),
-              let dict = try? JSONDecoder().decode([String: LocEntry].self, from: data) else { return }
+        guard let data = try? Data(contentsOf: locFileURL) else { return }
+        guard let dict = try? JSONDecoder().decode([String: LocEntry].self, from: data) else {
+            // Keep the unreadable file aside so the next save can't erase it.
+            try? FileManager.default.moveItem(at: locFileURL, to: locFileURL.appendingPathExtension("bad-\(Int(Date().timeIntervalSince1970))"))
+            return
+        }
         locations = dict
         DebugLogger.log("ICONMEM", "loaded \(locations.count) icon location(s)")
     }

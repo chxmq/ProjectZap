@@ -50,6 +50,17 @@ final class EvalProdTests: XCTestCase {
         XCTAssertFalse(EvalHarvest.targetInImage([:], size: size))
     }
 
+    /// Harvest is a debug-only opt-in (release builds hard-wire it off); the debug build still reads the flag.
+    func testHarvestFollowsTheFlagInDebug() {
+        let key = "zap.eval.harvest"
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        UserDefaults.standard.set(true, forKey: key)
+        XCTAssertTrue(EvalHarvest.isOn)
+        UserDefaults.standard.set(false, forKey: key)
+        XCTAssertFalse(EvalHarvest.isOn)
+    }
+
     private func step(_ label: String, name: String = "", action: StepAction = .click, key: String? = nil,
                       instruction: String = "") -> Step {
         Step(index: 1, instruction: instruction, findDescription: "", targetLabel: label, elementDescription: "",
