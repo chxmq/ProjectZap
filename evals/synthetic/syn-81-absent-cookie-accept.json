@@ -1,0 +1,16 @@
+{
+  "app": "Chrome",
+  "category": "absent-target",
+  "description": "",
+  "expectAbsent": true,
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click Accept all on the cookie banner.",
+  "kind": "ground",
+  "label": "Accept all",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

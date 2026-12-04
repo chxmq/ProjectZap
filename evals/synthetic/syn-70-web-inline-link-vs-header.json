@@ -1,0 +1,21 @@
+{
+  "app": "Chrome",
+  "box": [
+    1024,
+    1022,
+    1167,
+    1059
+  ],
+  "category": "web-page",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click the Subscribe link in the article text, not the header button.",
+  "kind": "ground",
+  "label": "Subscribe",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

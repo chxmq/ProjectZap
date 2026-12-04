@@ -1,0 +1,21 @@
+{
+  "app": "Slack",
+  "box": [
+    340,
+    374,
+    780,
+    426
+  ],
+  "category": "dark-mode",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Open Drafts & sent.",
+  "kind": "ground",
+  "label": "Drafts & sent",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

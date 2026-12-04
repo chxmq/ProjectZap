@@ -1,0 +1,10 @@
+{
+  "app": "Notes",
+  "category": "needs-clarify",
+  "expect": [],
+  "expectClarify": true,
+  "kind": "plan",
+  "screenContext": "Frontmost app: Notes\nAppearance: Light mode\nWindows: window \"Q4 roadmap\" (focused)\nVisible elements: menu:File, menu:Edit, menu:Format, menu:View, btn:New Note, btn:Delete, btn:Share, btn:Checklist, field:Search, row:Q4 roadmap, row:1:1 notes, row:Groceries\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Share this with my manager"
+}

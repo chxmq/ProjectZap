@@ -1,0 +1,21 @@
+{
+  "app": "System Settings",
+  "box": [
+    620,
+    918,
+    1060,
+    970
+  ],
+  "category": "dark-mode",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Open Battery in the sidebar.",
+  "kind": "ground",
+  "label": "Battery",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

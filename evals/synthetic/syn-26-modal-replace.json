@@ -1,0 +1,21 @@
+{
+  "app": "Excel",
+  "box": [
+    1620,
+    910,
+    1800,
+    966
+  ],
+  "category": "modal-dialog",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click Replace in the alert to overwrite the file.",
+  "kind": "ground",
+  "label": "Replace",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

@@ -1,0 +1,14 @@
+{
+  "app": "Calendar",
+  "category": "multi-step",
+  "expect": [
+    "file",
+    "new calendar",
+    "gym",
+    "green"
+  ],
+  "kind": "plan",
+  "screenContext": "Frontmost app: Calendar\nAppearance: Light mode\nWindows: window \"Calendar\" (focused)\nVisible elements: menu:File, menu:Edit, menu:View, menu:Window, btn:Calendars, btn:Add, tab:Day, tab:Week, tab:Month, tab:Year, field:Search, btn:Today, row:Home, row:Work, row:Birthdays\nDock: Finder, Safari, Mail, Messages, Photos, Calendar, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Add a new calendar called Gym and make it green"
+}

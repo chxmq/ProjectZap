@@ -1,0 +1,21 @@
+{
+  "app": "Calendar",
+  "box": [
+    2504,
+    168,
+    2552,
+    216
+  ],
+  "category": "tiny-icons",
+  "description": "small info icon (letter i in a circle) in the toolbar",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Show event details with the info icon.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

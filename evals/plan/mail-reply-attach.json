@@ -1,0 +1,17 @@
+{
+  "app": "Mail",
+  "category": "multi-step",
+  "expect": [
+    "anna lee",
+    "reply",
+    "attach",
+    "documents",
+    "budget",
+    "choose file",
+    "send"
+  ],
+  "kind": "plan",
+  "screenContext": "Frontmost app: Mail\nAppearance: Light mode\nWindows: window \"Inbox – iCloud\" (focused)\nVisible elements: menu:File, menu:Edit, menu:View, menu:Mailbox, menu:Message, menu:Format, btn:Get Mail, btn:New Message, btn:Archive, btn:Delete, btn:Reply, btn:Reply All, btn:Forward, field:Search, row:Inbox, row:Drafts, row:Sent, row:Anna Lee, row:Apple, row:Netflix, row:Tom Baker\nDock: Finder, Safari, Mail, Messages, Photos, Calendar, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Reply to Anna's email and attach Budget.xlsx from my Documents folder"
+}

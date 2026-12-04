@@ -1,0 +1,13 @@
+{
+  "app": "Notes",
+  "category": "multi-step",
+  "expect": [
+    "new folder",
+    "new note",
+    "checklist"
+  ],
+  "kind": "plan",
+  "screenContext": "Frontmost app: Notes\nAppearance: Light mode\nWindows: window \"Notes\" (focused)\nVisible elements: menu:File, menu:Edit, menu:Format, menu:View, menu:Window, btn:New Note, btn:Delete, btn:Checklist, btn:Table, btn:New Folder, field:Search, row:iCloud, row:Notes, row:Shopping list, row:Ideas\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Make a Recipes folder in Notes and start a new checklist note in it"
+}

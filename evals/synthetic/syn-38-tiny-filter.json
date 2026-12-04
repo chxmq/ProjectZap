@@ -1,0 +1,21 @@
+{
+  "app": "Excel",
+  "box": [
+    2560,
+    148,
+    2600,
+    188
+  ],
+  "category": "tiny-icons",
+  "description": "small filter (funnel) icon at the top right, next to the sort icon",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Turn on the filter with the funnel icon.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

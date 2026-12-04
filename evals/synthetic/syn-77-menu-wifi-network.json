@@ -1,0 +1,21 @@
+{
+  "app": "Mail",
+  "box": [
+    2170,
+    256,
+    2810,
+    300
+  ],
+  "category": "menus",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Join the HomeNet-5G network from the Wi-Fi menu.",
+  "kind": "ground",
+  "label": "HomeNet-5G",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

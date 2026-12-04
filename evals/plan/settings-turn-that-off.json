@@ -1,0 +1,10 @@
+{
+  "app": "System Settings",
+  "category": "needs-clarify",
+  "expect": [],
+  "expectClarify": true,
+  "kind": "plan",
+  "screenContext": "Frontmost app: System Settings\nAppearance: Light mode\nWindows: window \"General\" (focused)\nVisible elements: field:Search, row:Wi-Fi, row:Bluetooth, row:Network, row:Battery, row:General, row:Appearance, row:Accessibility, row:Control Centre, row:Siri & Spotlight, row:Privacy & Security, row:Desktop & Dock, row:Displays, row:Wallpaper, row:Notifications, row:Sound, row:Keyboard, row:Trackpad\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Turn that off"
+}

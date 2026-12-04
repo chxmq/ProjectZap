@@ -1,0 +1,13 @@
+{
+  "app": "Finder",
+  "category": "multi-step",
+  "expect": [
+    "documents",
+    "new folder",
+    "add to sidebar"
+  ],
+  "kind": "plan",
+  "screenContext": "Frontmost app: Finder\nAppearance: Light mode\nWindows: window \"Recents\" (focused)\nVisible elements: menu:File, menu:Edit, menu:View, menu:Go, menu:Window, btn:Back, btn:Forward, field:Search, row:Recents, row:Applications, row:Desktop, row:Documents, row:Downloads, row:iCloud Drive\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Make a folder called Taxes in Documents and add it to the sidebar"
+}

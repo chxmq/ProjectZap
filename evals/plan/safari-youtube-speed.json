@@ -1,0 +1,20 @@
+{
+  "app": "Safari",
+  "category": "web",
+  "expect": [
+    "settings",
+    "playback speed",
+    "1.5"
+  ],
+  "expectAlt": [
+    [
+      "settings",
+      "playback speed",
+      "1.5x"
+    ]
+  ],
+  "kind": "plan",
+  "screenContext": "Frontmost app: Safari\nAppearance: Light mode\nWindows: window \"How a Mac is made - YouTube\" (focused)\nCurrent web page: https://www.youtube.com/watch?v=dQ8aX2kLm0E\nVisible elements: menu:File, menu:Edit, menu:View, menu:History, menu:Bookmarks, menu:Window, btn:Back, btn:Forward, field:Smart Search, btn:Share, btn:New Tab, btn:Pause (k), btn:Mute (m), btn:Subtitles/closed captions (c), btn:Settings, btn:Full screen (f), btn:Subscribe, btn:Like\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Play this video at 1.5x speed"
+}

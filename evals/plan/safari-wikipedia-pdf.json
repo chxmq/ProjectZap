@@ -1,0 +1,20 @@
+{
+  "app": "Safari",
+  "category": "web",
+  "expect": [
+    "tools",
+    "download as pdf",
+    "download"
+  ],
+  "expectAlt": [
+    [
+      "file",
+      "export as pdf",
+      "save"
+    ]
+  ],
+  "kind": "plan",
+  "screenContext": "Frontmost app: Safari\nAppearance: Light mode\nWindows: window \"Ada Lovelace - Wikipedia\" (focused)\nCurrent web page: https://en.wikipedia.org/wiki/Ada_Lovelace\nVisible elements: menu:File, menu:Edit, menu:View, menu:History, menu:Bookmarks, menu:Window, btn:Back, btn:Forward, field:Smart Search, btn:Share, btn:New Tab, link:Main page, field:Search Wikipedia, btn:Tools, link:Read, link:Edit, link:View history, link:Talk\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Download this Wikipedia article as a PDF"
+}

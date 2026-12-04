@@ -1,0 +1,21 @@
+{
+  "app": "Mail",
+  "box": [
+    860,
+    166,
+    985,
+    218
+  ],
+  "category": "duplicate-labels",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click Reply in the toolbar at the top of the window.",
+  "kind": "ground",
+  "label": "Reply",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

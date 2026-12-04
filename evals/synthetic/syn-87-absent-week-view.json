@@ -1,0 +1,16 @@
+{
+  "app": "Calendar",
+  "category": "absent-target",
+  "description": "",
+  "expectAbsent": true,
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Switch to Week view by clicking Week.",
+  "kind": "ground",
+  "label": "Week",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

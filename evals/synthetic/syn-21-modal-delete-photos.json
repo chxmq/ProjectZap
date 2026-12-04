@@ -1,0 +1,21 @@
+{
+  "app": "Photos",
+  "box": [
+    1620,
+    540,
+    1792,
+    596
+  ],
+  "category": "modal-dialog",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click Delete in the dialog to confirm.",
+  "kind": "ground",
+  "label": "Delete",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

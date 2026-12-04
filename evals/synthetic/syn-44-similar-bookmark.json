@@ -1,0 +1,21 @@
+{
+  "app": "Books",
+  "box": [
+    2190,
+    202,
+    2250,
+    262
+  ],
+  "category": "similar-icons",
+  "description": "bookmark icon (ribbon with a notch at the bottom), right of the star",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Bookmark this page with the bookmark icon.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

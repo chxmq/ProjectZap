@@ -1,0 +1,21 @@
+{
+  "app": "Photos",
+  "box": [
+    2543,
+    107,
+    2593,
+    157
+  ],
+  "category": "tiny-icons",
+  "description": "small share icon (square with an arrow pointing up) in the toolbar",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click the share icon.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

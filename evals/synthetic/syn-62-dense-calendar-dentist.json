@@ -1,0 +1,21 @@
+{
+  "app": "Calendar",
+  "box": [
+    1636,
+    916,
+    1997,
+    956
+  ],
+  "category": "dense-ui",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Open the Dentist appointment.",
+  "kind": "ground",
+  "label": "Dentist",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

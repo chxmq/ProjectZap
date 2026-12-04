@@ -1,0 +1,21 @@
+{
+  "app": "Finder",
+  "box": [
+    950,
+    770,
+    1334,
+    814
+  ],
+  "category": "menus",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Compress Report.pdf from the right-click menu.",
+  "kind": "ground",
+  "label": "Compress \u201cReport.pdf\u201d",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

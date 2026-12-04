@@ -1,0 +1,21 @@
+{
+  "app": "Photos",
+  "box": [
+    2410,
+    122,
+    2470,
+    182
+  ],
+  "category": "similar-icons",
+  "description": "favourite (heart) icon, between the star and the share icon",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Mark this photo as a favourite with the heart icon.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

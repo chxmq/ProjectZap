@@ -1,0 +1,16 @@
+{
+  "app": "Finder",
+  "category": "absent-target",
+  "description": "",
+  "expectAbsent": true,
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click the Export button.",
+  "kind": "ground",
+  "label": "Export",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

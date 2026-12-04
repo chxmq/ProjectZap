@@ -1,0 +1,21 @@
+{
+  "app": "Finder",
+  "box": [
+    242,
+    1507,
+    2638,
+    1544
+  ],
+  "category": "dense-ui",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Open report-2024-11.pdf.",
+  "kind": "ground",
+  "label": "report-2024-11.pdf",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

@@ -1,0 +1,21 @@
+{
+  "app": "Chrome",
+  "box": [
+    1280,
+    1000,
+    1580,
+    1072
+  ],
+  "category": "popup-covering",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Close the cookie popup by clicking Reject all.",
+  "kind": "ground",
+  "label": "Reject all",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

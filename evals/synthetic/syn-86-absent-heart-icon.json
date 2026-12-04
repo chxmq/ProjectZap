@@ -1,0 +1,16 @@
+{
+  "app": "Photos",
+  "category": "absent-target",
+  "description": "favourite (heart) icon; there is none on this screen",
+  "expectAbsent": true,
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Mark this photo as a favourite with the heart icon.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

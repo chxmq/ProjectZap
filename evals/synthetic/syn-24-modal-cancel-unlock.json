@@ -1,0 +1,21 @@
+{
+  "app": "System Settings",
+  "box": [
+    1180,
+    1040,
+    1428,
+    1096
+  ],
+  "category": "modal-dialog",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click Cancel in the password dialog.",
+  "kind": "ground",
+  "label": "Cancel",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

@@ -1,0 +1,21 @@
+{
+  "app": "System Settings",
+  "box": [
+    654,
+    292,
+    694,
+    332
+  ],
+  "category": "dense-ui",
+  "description": "unchecked checkbox to the left of Show Notification Centre",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Turn on the Show Notification Centre shortcut.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

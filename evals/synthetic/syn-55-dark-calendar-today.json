@@ -1,0 +1,21 @@
+{
+  "app": "Calendar",
+  "box": [
+    2360,
+    168,
+    2480,
+    216
+  ],
+  "category": "dark-mode",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Jump back to today with the Today button.",
+  "kind": "ground",
+  "label": "Today",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

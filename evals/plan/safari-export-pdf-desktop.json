@@ -1,0 +1,14 @@
+{
+  "app": "Safari",
+  "category": "multi-step",
+  "expect": [
+    "file",
+    "export as pdf",
+    "desktop",
+    "save"
+  ],
+  "kind": "plan",
+  "screenContext": "Frontmost app: Safari\nAppearance: Light mode\nWindows: window \"Apple (United Kingdom)\" (focused)\nCurrent web page: https://www.apple.com/uk/\nVisible elements: menu:File, menu:Edit, menu:View, menu:History, menu:Bookmarks, menu:Window, btn:Back, btn:Forward, field:Smart Search, btn:Share, btn:New Tab, link:Store, link:Mac, link:iPad, link:iPhone, link:Support\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Save this page as a PDF on my Desktop"
+}

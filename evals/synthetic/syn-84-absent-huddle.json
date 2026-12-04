@@ -1,0 +1,16 @@
+{
+  "app": "Slack",
+  "category": "absent-target",
+  "description": "",
+  "expectAbsent": true,
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Start a huddle with the Huddle button.",
+  "kind": "ground",
+  "label": "Huddle",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

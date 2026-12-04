@@ -1,0 +1,16 @@
+{
+  "app": "Finder",
+  "category": "absent-target",
+  "description": "",
+  "expectAbsent": true,
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Choose Paste and Match Style from the Edit menu.",
+  "kind": "ground",
+  "label": "Paste and Match Style",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

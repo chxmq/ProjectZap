@@ -1,0 +1,21 @@
+{
+  "app": "Notes",
+  "box": [
+    413,
+    1627,
+    459,
+    1673
+  ],
+  "category": "tiny-icons",
+  "description": "small sort icon (up and down arrows) at the bottom-left of the sidebar",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Change the sort order with the sort icon.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

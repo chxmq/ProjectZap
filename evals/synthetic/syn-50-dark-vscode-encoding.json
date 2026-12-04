@@ -1,0 +1,21 @@
+{
+  "app": "VS Code",
+  "box": [
+    2481,
+    1714,
+    2580,
+    1758
+  ],
+  "category": "dark-mode",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click UTF-8 in the status bar to change the file encoding.",
+  "kind": "ground",
+  "label": "UTF-8",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

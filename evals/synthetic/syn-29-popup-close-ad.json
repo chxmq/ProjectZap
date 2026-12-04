@@ -1,0 +1,21 @@
+{
+  "app": "Chrome",
+  "box": [
+    2092,
+    420,
+    2264,
+    468
+  ],
+  "category": "popup-covering",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Close the ad.",
+  "kind": "ground",
+  "label": "Close ad",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

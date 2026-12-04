@@ -1,0 +1,21 @@
+{
+  "app": "Safari",
+  "box": [
+    1620,
+    850,
+    1760,
+    906
+  ],
+  "category": "modal-dialog",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click Allow in the location permission dialog.",
+  "kind": "ground",
+  "label": "Allow",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

@@ -1,0 +1,21 @@
+{
+  "app": "Safari",
+  "box": [
+    400,
+    194,
+    2500,
+    250
+  ],
+  "category": "web-page",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click the address bar.",
+  "kind": "ground",
+  "label": "news.example.com/world",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

@@ -1,0 +1,21 @@
+{
+  "app": "Notes",
+  "box": [
+    686,
+    432,
+    1003,
+    476
+  ],
+  "category": "menus",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Choose Format > Font > Underline.",
+  "kind": "ground",
+  "label": "Underline",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

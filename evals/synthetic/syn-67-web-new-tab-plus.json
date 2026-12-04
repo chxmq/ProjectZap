@@ -1,0 +1,21 @@
+{
+  "app": "Chrome",
+  "box": [
+    1572,
+    122,
+    1620,
+    170
+  ],
+  "category": "web-page",
+  "description": "new tab (+) button to the right of the last tab",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Open a new tab.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

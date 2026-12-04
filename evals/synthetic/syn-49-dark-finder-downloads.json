@@ -1,0 +1,21 @@
+{
+  "app": "Finder",
+  "box": [
+    250,
+    592,
+    650,
+    644
+  ],
+  "category": "dark-mode",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click Downloads in the sidebar.",
+  "kind": "ground",
+  "label": "Downloads",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

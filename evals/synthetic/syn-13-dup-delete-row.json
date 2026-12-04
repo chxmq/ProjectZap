@@ -1,0 +1,21 @@
+{
+  "app": "System Settings",
+  "box": [
+    2200,
+    590,
+    2334,
+    646
+  ],
+  "category": "duplicate-labels",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click the Delete button in the Report.docx row.",
+  "kind": "ground",
+  "label": "Delete",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

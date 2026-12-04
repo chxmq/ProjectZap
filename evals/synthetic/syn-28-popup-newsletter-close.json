@@ -1,0 +1,21 @@
+{
+  "app": "Safari",
+  "box": [
+    1800,
+    524,
+    1856,
+    580
+  ],
+  "category": "popup-covering",
+  "description": "close (\u00d7) button in the top-right corner of the newsletter popup",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Close the newsletter popup.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

@@ -1,0 +1,21 @@
+{
+  "app": "Slack",
+  "box": [
+    2456,
+    160,
+    2504,
+    208
+  ],
+  "category": "tiny-icons",
+  "description": "small notifications (bell) icon in the top bar, top-right",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Open notifications with the bell icon.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

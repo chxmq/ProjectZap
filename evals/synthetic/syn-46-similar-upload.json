@@ -1,0 +1,21 @@
+{
+  "app": "Finder",
+  "box": [
+    2470,
+    102,
+    2530,
+    162
+  ],
+  "category": "similar-icons",
+  "description": "upload icon (arrow pointing up out of a tray), between the share and download icons",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Upload a file with the upload icon.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

@@ -1,0 +1,21 @@
+{
+  "app": "Clock",
+  "box": [
+    1290,
+    302,
+    1350,
+    362
+  ],
+  "category": "similar-icons",
+  "description": "alarm clock icon (clock face with two bells on top), right of the bell",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Add an alarm with the alarm clock icon.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

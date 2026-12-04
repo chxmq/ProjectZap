@@ -1,0 +1,21 @@
+{
+  "app": "Chrome",
+  "box": [
+    1040,
+    940,
+    1400,
+    1040
+  ],
+  "category": "web-page",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click the large Sign up button in the middle of the page.",
+  "kind": "ground",
+  "label": "Sign up",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

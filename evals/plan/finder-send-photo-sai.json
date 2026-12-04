@@ -1,0 +1,10 @@
+{
+  "app": "Finder",
+  "category": "needs-clarify",
+  "expect": [],
+  "expectClarify": true,
+  "kind": "plan",
+  "screenContext": "Frontmost app: Finder\nAppearance: Light mode\nWindows: window \"Desktop\" (focused)\nVisible elements: menu:File, menu:Edit, menu:View, menu:Go, btn:Back, btn:Forward, field:Search, row:Recents, row:Applications, row:Desktop, row:Documents, row:Downloads, row:Screenshot 2026-11-30, row:Invoice.pdf\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Send a photo to Sai"
+}

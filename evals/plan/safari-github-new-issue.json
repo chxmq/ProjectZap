@@ -1,0 +1,12 @@
+{
+  "app": "Safari",
+  "category": "web",
+  "expect": [
+    "issues",
+    "new issue"
+  ],
+  "kind": "plan",
+  "screenContext": "Frontmost app: Safari\nAppearance: Light mode\nWindows: window \"swiftlang/swift-format\" (focused)\nCurrent web page: https://github.com/swiftlang/swift-format\nVisible elements: menu:File, menu:Edit, menu:View, menu:History, menu:Bookmarks, menu:Window, btn:Back, btn:Forward, field:Smart Search, btn:Share, btn:New Tab, link:Code, link:Issues, link:Pull requests, link:Actions, btn:Watch, btn:Fork, btn:Star, btn:Go to file\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Open a new issue on this repository"
+}

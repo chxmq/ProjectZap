@@ -1,0 +1,21 @@
+{
+  "app": "Notes",
+  "box": [
+    260,
+    1604,
+    447,
+    1660
+  ],
+  "category": "dark-mode",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click New Folder at the bottom of the sidebar.",
+  "kind": "ground",
+  "label": "New Folder",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

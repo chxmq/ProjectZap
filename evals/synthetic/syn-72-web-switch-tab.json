@@ -1,0 +1,21 @@
+{
+  "app": "Chrome",
+  "box": [
+    748,
+    112,
+    1148,
+    180
+  ],
+  "category": "web-page",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Switch to the Calendar tab.",
+  "kind": "ground",
+  "label": "Calendar",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

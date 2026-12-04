@@ -1,0 +1,21 @@
+{
+  "app": "Mail",
+  "box": [
+    1752,
+    164,
+    1808,
+    220
+  ],
+  "category": "dark-mode",
+  "description": "flag icon in the dark toolbar, second from the right",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Flag this message.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

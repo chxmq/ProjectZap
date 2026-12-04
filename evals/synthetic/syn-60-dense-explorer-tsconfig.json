@@ -1,0 +1,21 @@
+{
+  "app": "VS Code",
+  "box": [
+    204,
+    1504,
+    878,
+    1545
+  ],
+  "category": "dense-ui",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Open tsconfig.json in the file explorer.",
+  "kind": "ground",
+  "label": "tsconfig.json",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

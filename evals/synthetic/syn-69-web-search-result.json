@@ -1,0 +1,21 @@
+{
+  "app": "Chrome",
+  "box": [
+    236,
+    707,
+    1041,
+    753
+  ],
+  "category": "web-page",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Open the Pillow documentation result.",
+  "kind": "ground",
+  "label": "ImageDraw module - Pillow (PIL Fork) documentation",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

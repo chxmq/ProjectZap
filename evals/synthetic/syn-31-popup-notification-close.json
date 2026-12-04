@@ -1,0 +1,21 @@
+{
+  "app": "Notes",
+  "box": [
+    2642,
+    70,
+    2838,
+    156
+  ],
+  "category": "popup-covering",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Dismiss the reminder notification by clicking Close.",
+  "kind": "ground",
+  "label": "Close",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

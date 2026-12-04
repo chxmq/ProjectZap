@@ -1,0 +1,21 @@
+{
+  "app": "Slack",
+  "box": [
+    2380,
+    688,
+    2490,
+    744
+  ],
+  "category": "duplicate-labels",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Join the #random channel.",
+  "kind": "ground",
+  "label": "Join",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

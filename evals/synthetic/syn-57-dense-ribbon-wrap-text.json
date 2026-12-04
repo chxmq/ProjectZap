@@ -1,0 +1,21 @@
+{
+  "app": "Excel",
+  "box": [
+    900,
+    224,
+    1060,
+    268
+  ],
+  "category": "dense-ui",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click Wrap Text in the ribbon.",
+  "kind": "ground",
+  "label": "Wrap Text",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

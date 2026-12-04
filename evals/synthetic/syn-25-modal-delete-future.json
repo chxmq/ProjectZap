@@ -1,0 +1,21 @@
+{
+  "app": "Calendar",
+  "box": [
+    1140,
+    560,
+    1740,
+    616
+  ],
+  "category": "modal-dialog",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "In the dialog, choose Delete All Future Events.",
+  "kind": "ground",
+  "label": "Delete All Future Events",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

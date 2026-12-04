@@ -1,0 +1,21 @@
+{
+  "app": "Chrome",
+  "box": [
+    2090,
+    558,
+    2541,
+    602
+  ],
+  "category": "menus",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Open Downloads from the Chrome menu.",
+  "kind": "ground",
+  "label": "Downloads",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

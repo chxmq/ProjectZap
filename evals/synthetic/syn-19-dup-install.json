@@ -1,0 +1,21 @@
+{
+  "app": "VS Code",
+  "box": [
+    896,
+    894,
+    1013,
+    934
+  ],
+  "category": "duplicate-labels",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Install the ESLint extension.",
+  "kind": "ground",
+  "label": "Install",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

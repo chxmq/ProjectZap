@@ -1,0 +1,21 @@
+{
+  "app": "Calendar",
+  "box": [
+    1810,
+    820,
+    1952,
+    876
+  ],
+  "category": "duplicate-labels",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Accept the Lunch with Sam invitation.",
+  "kind": "ground",
+  "label": "Accept",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

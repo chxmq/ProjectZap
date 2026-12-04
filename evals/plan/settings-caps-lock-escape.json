@@ -1,0 +1,15 @@
+{
+  "app": "System Settings",
+  "category": "settings-deep",
+  "expect": [
+    "keyboard",
+    "keyboard shortcuts",
+    "modifier keys",
+    "escape",
+    "done"
+  ],
+  "kind": "plan",
+  "screenContext": "Frontmost app: System Settings\nAppearance: Light mode\nWindows: window \"Wi-Fi\" (focused)\nVisible elements: field:Search, row:Wi-Fi, row:Bluetooth, row:Network, row:Battery, row:General, row:Appearance, row:Accessibility, row:Control Centre, row:Siri & Spotlight, row:Privacy & Security, row:Desktop & Dock, row:Displays, row:Wallpaper, row:Notifications, row:Sound, row:Keyboard, row:Trackpad\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Make the Caps Lock key work as Escape"
+}

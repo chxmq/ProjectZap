@@ -1,0 +1,21 @@
+{
+  "app": "Mail",
+  "box": [
+    1010,
+    142,
+    1070,
+    202
+  ],
+  "category": "similar-icons",
+  "description": "forward icon (arrow pointing right), next to the reply arrow",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Forward this email.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

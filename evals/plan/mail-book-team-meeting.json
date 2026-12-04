@@ -1,0 +1,10 @@
+{
+  "app": "Mail",
+  "category": "needs-clarify",
+  "expect": [],
+  "expectClarify": true,
+  "kind": "plan",
+  "screenContext": "Frontmost app: Mail\nAppearance: Light mode\nWindows: window \"Inbox – Work\" (focused)\nVisible elements: menu:File, menu:Edit, menu:View, menu:Mailbox, menu:Message, btn:Get Mail, btn:New Message, btn:Reply, btn:Forward, field:Search, row:Inbox, row:Sent, row:Priya Shah, row:GitHub, row:Slack\nDock: Finder, Safari, Mail, Messages, Photos, Calendar, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Book a meeting with the team"
+}

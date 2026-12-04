@@ -1,0 +1,16 @@
+{
+  "app": "System Settings",
+  "category": "absent-target",
+  "description": "",
+  "expectAbsent": true,
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click Bluetooth in the sidebar.",
+  "kind": "ground",
+  "label": "Bluetooth",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

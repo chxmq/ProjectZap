@@ -1,0 +1,21 @@
+{
+  "app": "System Settings",
+  "box": [
+    616,
+    1466,
+    1066,
+    1503
+  ],
+  "category": "dense-ui",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Open Printers & Scanners.",
+  "kind": "ground",
+  "label": "Printers & Scanners",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

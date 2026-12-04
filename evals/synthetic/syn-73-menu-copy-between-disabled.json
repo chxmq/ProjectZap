@@ -1,0 +1,21 @@
+{
+  "app": "Finder",
+  "box": [
+    210,
+    212,
+    524,
+    256
+  ],
+  "category": "menus",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Choose Copy from the Edit menu.",
+  "kind": "ground",
+  "label": "Copy",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

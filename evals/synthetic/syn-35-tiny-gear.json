@@ -1,0 +1,21 @@
+{
+  "app": "Finder",
+  "box": [
+    2306,
+    230,
+    2350,
+    274
+  ],
+  "category": "tiny-icons",
+  "description": "small settings (gear) icon in the top-right of the window toolbar",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click the settings gear icon.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

@@ -1,0 +1,10 @@
+{
+  "app": "Mail",
+  "category": "needs-clarify",
+  "expect": [],
+  "expectClarify": true,
+  "kind": "plan",
+  "screenContext": "Frontmost app: Mail\nAppearance: Light mode\nWindows: window \"Inbox – iCloud\" (focused)\nVisible elements: menu:File, menu:Edit, menu:View, menu:Mailbox, menu:Message, btn:Get Mail, btn:New Message, btn:Reply, btn:Forward, field:Search, row:Inbox, row:James Carter, row:Mia Wong, row:R. Patel, row:Octopus Energy\nDock: Finder, Safari, Mail, Messages, Photos, Calendar, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Reply to the email from my landlord"
+}

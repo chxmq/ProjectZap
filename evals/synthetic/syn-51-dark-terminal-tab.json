@@ -1,0 +1,21 @@
+{
+  "app": "Terminal",
+  "box": [
+    1602,
+    298,
+    2200,
+    350
+  ],
+  "category": "dark-mode",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Switch to the python3 tab.",
+  "kind": "ground",
+  "label": "python3",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

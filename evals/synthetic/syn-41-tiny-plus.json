@@ -1,0 +1,21 @@
+{
+  "app": "System Settings",
+  "box": [
+    1124,
+    756,
+    1164,
+    796
+  ],
+  "category": "tiny-icons",
+  "description": "small plus (+) button below the users list, bottom-left",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Add a user with the + button.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

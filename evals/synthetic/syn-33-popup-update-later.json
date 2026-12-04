@@ -1,0 +1,21 @@
+{
+  "app": "Slack",
+  "box": [
+    1400,
+    940,
+    1580,
+    996
+  ],
+  "category": "popup-covering",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Postpone the update by clicking Later.",
+  "kind": "ground",
+  "label": "Later",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

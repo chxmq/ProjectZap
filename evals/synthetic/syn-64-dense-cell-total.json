@@ -1,0 +1,21 @@
+{
+  "app": "Excel",
+  "box": [
+    154,
+    1212,
+    346,
+    1256
+  ],
+  "category": "dense-ui",
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click the cell that says Total.",
+  "kind": "ground",
+  "label": "Total",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

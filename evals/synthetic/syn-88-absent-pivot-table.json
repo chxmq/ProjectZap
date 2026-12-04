@@ -1,0 +1,16 @@
+{
+  "app": "Excel",
+  "category": "absent-target",
+  "description": "",
+  "expectAbsent": true,
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click PivotTable in the ribbon.",
+  "kind": "ground",
+  "label": "PivotTable",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}
