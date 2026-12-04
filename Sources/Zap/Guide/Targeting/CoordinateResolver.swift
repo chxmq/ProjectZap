@@ -279,7 +279,6 @@ final class CoordinateResolver {
                                   alternates: ocr.alternates)
             }
 
-            print("[Resolver] L0 AX hit '\(element.title)' \(element.center)")
             DebugLogger.logResolution("L0-AX", found: true, point: element.center, label: "\(element.title) [\(element.role)]")
             return Resolution(axPoint: element.center,
                               axElement: element.axElement,
@@ -318,12 +317,10 @@ final class CoordinateResolver {
             }
 
         if (targetType == .icon || targetLabel.isEmpty), let element = descMatch {
-            print("[Resolver] L0 AX hit (desc) '\(element.title)' \(element.center)")
             DebugLogger.logResolution("L0-AX-desc", found: true, point: element.center, label: element.title)
             return Resolution(axPoint: element.center,
                               axElement: element.axElement, targetFrame: element.frame)
         }
-        print("[Resolver] L0 AX miss")
         DebugLogger.logResolution("L0-AX", found: false, point: nil, label: axQuery)
 
         // CONTROL targets: OCR fallback after AX (a button's text sits on it, so
@@ -462,7 +459,6 @@ final class CoordinateResolver {
             DebugLogger.log("RESOLVE", "L3 skipped — Screen Recording permission NOT granted")
             return nil
         }
-        print("[Resolver] L3 Gemini fallback")
         DebugLogger.log("RESOLVE", "L3 Gemini fallback invoked")
         // Fold any positional anchor into the description so Gemini aims correctly
         // (e.g. "Send button … (located to the right of 'Add a caption')").
@@ -568,7 +564,6 @@ final class CoordinateResolver {
                 return approximateFrom(result)
             }
             if let point = result.axPoint {
-                print("[Resolver] L3 hit \(point)")
                 DebugLogger.logResolution("L3-Gemini", found: true, point: point, label: targetLabel)
                 // Cache the working label so the next run of this step resolves
                 // via AX (L0) and skips OCR and vision entirely.
@@ -594,7 +589,6 @@ final class CoordinateResolver {
             if let approx = approximateFrom(result) { return approx }
         }
 
-        print("[Resolver] all layers failed for '\(targetLabel)'")
         DebugLogger.logResolution("FAILED", found: false, point: nil, label: targetLabel)
         return nil
     }
@@ -906,7 +900,6 @@ final class CoordinateResolver {
             }
         }
         if let best = bestOCR, best.score >= 0.8 {
-            print("[Resolver] OCR hit '\(best.label)' score=\(best.score) \(best.point)")
             DebugLogger.logResolution("L1-OCR", found: true, point: best.point, label: "\(best.label) (\(String(format: "%.2f", best.score)))")
             // SAME TEXT elsewhere? If the winning label reads clearly at 2+
             // distinct spots ("Delete" in three rows), we can't know which — hand

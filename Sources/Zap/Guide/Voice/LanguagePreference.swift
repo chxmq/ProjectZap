@@ -1,6 +1,5 @@
 import Foundation
 import Speech
-import AVFoundation
 
 /// The user's saved spoken-language preference (English by default). Drives
 /// speech recognition (MicHandler), TTS (Speaker) and the guide's own phrases (L10n).
@@ -10,6 +9,7 @@ enum LanguagePreference: String {
     case punjabi = "pa-IN"
 
     /// Written by the Language picker in Settings → Overlay.
+    /// "waylo" is the app's old name; kept so users' saved choice survives (renaming would reset it).
     static let defaultsKey = "waylo.speechLanguage"
 
     static var current: LanguagePreference {
@@ -29,50 +29,4 @@ enum LanguagePreference: String {
         DebugLogger.log("LANG", "no STT for \(rawValue) — falling back to en-US")
         return SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     }
-
-    /// TTS voice — picks the HIGHEST-QUALITY installed voice for this language
-    /// (premium > enhanced > default). The default compact voices sound
-    /// robotic / wrong-accented, especially for Hindi; a premium Siri voice is
-    /// far better but must be downloaded by the user.
-    /// nil lets AVSpeech fall back to the system default.
-    /// Resolved voice per language, cached (enumerating speechVoices() on every
-    /// spoken step was wasteful and flooded the log).
-    private static var voiceCache: [String: AVSpeechSynthesisVoice?] = [:]
-
-    var voice: AVSpeechSynthesisVoice? {
-        if let cached = Self.voiceCache[rawValue] { return cached }
-        let prefix = String(rawValue.prefix(2))  // "hi", "pa", "en"
-        let matching = AVSpeechSynthesisVoice.speechVoices()
-            .filter { $0.language.hasPrefix(prefix) }
-        let resolved: AVSpeechSynthesisVoice?
-        if matching.isEmpty {
-            DebugLogger.log("TTS", "no installed voice for \(rawValue) — using system default")
-            resolved = AVSpeechSynthesisVoice(language: rawValue)
-        } else {
-            // Rank by quality: .premium (3) > .enhanced (2) > .default (1).
-            resolved = matching.max { rank($0.quality) < rank($1.quality) }
-            if let best = resolved {
-                DebugLogger.log("TTS", "voice for \(rawValue): '\(best.name)' quality=\(qualityName(best.quality))")
-            }
-        }
-        Self.voiceCache[rawValue] = resolved
-        return resolved
-    }
-
-    private func rank(_ q: AVSpeechSynthesisVoiceQuality) -> Int {
-        switch q {
-        case .premium: return 3
-        case .enhanced: return 2
-        default: return 1
-        }
-    }
-
-    private func qualityName(_ q: AVSpeechSynthesisVoiceQuality) -> String {
-        switch q {
-        case .premium: return "premium"
-        case .enhanced: return "enhanced"
-        default: return "default(compact)"
-        }
-    }
-
 }

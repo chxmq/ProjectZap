@@ -7,12 +7,10 @@ struct HistoryEntry: Codable, Identifiable, Equatable {
     var topic: String
     var question: String
     var nudge: String
-    var rung = 1
     var solved = false
     var imageFile: String?
     /// Where the problem is inside the saved crop, normalized, top-left origin.
     var box: CGRect?
-    var step = 0
     /// Set for a guided task: the actions it took, in order.
     var steps: [String]?
     /// The latest run of a guided task, step by step: what was done and how ("2. Click File → you clicked “File”").
@@ -21,15 +19,6 @@ struct HistoryEntry: Codable, Identifiable, Equatable {
     var outcome: String?
     /// A question's whole conversation after the first answer ("You: …", "Zap: …").
     var thread: [String]?
-    var due = Date().addingTimeInterval(86_400)
-
-    static let intervals: [Double] = [1, 3, 7]
-
-    /// Spacing: 1, 3, then 7 days; a miss starts again.
-    mutating func review(correct: Bool, now: Date = Date()) {
-        step = correct ? min(step + 1, Self.intervals.count - 1) : 0
-        due = now.addingTimeInterval(Self.intervals[step] * 86_400)
-    }
 }
 
 @MainActor
@@ -72,10 +61,16 @@ final class HistoryStore: ObservableObject {
         save()
     }
 
+    /// Saves a change to an entry still in History; one the user deleted or cleared meanwhile stays gone.
+    func update(_ doubt: HistoryEntry) {
+        guard entries.contains(where: { $0.id == doubt.id }) else { return }
+        upsert(doubt)
+    }
+
     /// A guide keeps one entry per task: it updates the task's earlier entry, or takes over the answer
     /// it was started from ("Show me on screen"), so one request never leaves two entries. Called when
     /// the guide starts (so a stopped guide still shows) and again when it finishes.
-    func recordGuide(task: String, app: String, steps: [String], from answer: UUID?, tested: Bool, helped: Bool,
+    func recordGuide(task: String, app: String, steps: [String], from answer: UUID?,
                      finished: Bool = true, log: [String]? = nil, outcome: String? = nil) {
         guard let first = steps.first else { return }
         let key = GuideMemory.taskKey(task)
@@ -87,7 +82,6 @@ final class HistoryStore: ObservableObject {
             // Doing a task again brings it back to the top.
             if !finished { entry.date = Date() }
             if finished { entry.solved = true }
-            if tested { entry.review(correct: !helped) }
             if let origin { delete(origin) }
             upsert(entry)
         } else {

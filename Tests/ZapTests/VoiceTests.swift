@@ -2,6 +2,8 @@ import XCTest
 @testable import Zap
 
 final class VoiceTests: XCTestCase {
+    static let suiteName = "zap.voice.tests.\(UUID())"
+
     func testKokoroReadsOnlyEnglishAndOnlyOnceLoaded() {
         let line = "Click the File menu."
         XCTAssertTrue(Speaker.usesKokoro(line, language: "en-US", chosen: true, ready: true))
@@ -12,7 +14,8 @@ final class VoiceTests: XCTestCase {
     }
 
     func testVoiceChoiceIsSavedAndStartsAsAppleWithHeart() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "zap.voice.tests.\(UUID())"))
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: Self.suiteName))
+        defer { defaults.removePersistentDomain(forName: Self.suiteName) }
         XCTAssertFalse(OverlayPreferences.useKokoro(defaults: defaults))
         XCTAssertEqual(OverlayPreferences.kokoroVoice(defaults: defaults), "af_heart")
         defaults.set("kokoro", forKey: OverlayPreferences.voiceKey)

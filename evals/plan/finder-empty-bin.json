@@ -1,7 +1,7 @@
 {
   "app": "Finder",
   "expect": [
-    "empty"
+    "empty bin"
   ],
   "kind": "plan",
   "screenContext": "Frontmost app: Finder\nAppearance: Light mode\nWindows: window \"Recents\" (focused)\nVisible elements: menu:File, menu:Edit, menu:View, menu:Go, btn:Back, btn:Forward, row:Recents, row:Applications, row:Desktop, row:Documents, row:Downloads\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",

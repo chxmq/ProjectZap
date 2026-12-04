@@ -119,7 +119,8 @@ final class GuidanceEngine: ObservableObject {
         // engine partially dirty (state=.complete, indices/monitors not cleared);
         // without this reset re-entry would stall.
         resetForNewRun()
-        DebugLogger.runID = String(UUID().uuidString.prefix(8))
+        // Keep the id GuideModule set before planning, so the plan call is costed with this run.
+        if DebugLogger.runID.isEmpty { DebugLogger.runID = String(UUID().uuidString.prefix(8)) }
         runStarted = Date()
         runRecoveries = 0
         runLog = []
@@ -226,6 +227,7 @@ final class GuidanceEngine: ObservableObject {
         Speaker.shared.stop()
         currentTargetAX = nil
         pendingReveal = nil
+        lastOffTargetClick = nil
         clearHelp()
         windowSnapshot = []
         preferredWindowFrame = nil
@@ -326,6 +328,8 @@ final class GuidanceEngine: ObservableObject {
     private func executeStep(index: Int) async {
         guard isRunning else { return }
         guard index >= 0 else { return }
+        // A re-plan re-runs the same index, so an old off-dot click must not confirm the new step.
+        lastOffTargetClick = nil
         noteStepOutcome(advancingTo: index)
         stopBoxWatch()
         guard index < steps.count else {
@@ -963,6 +967,8 @@ final class GuidanceEngine: ObservableObject {
     /// In describe mode, ⌃⌥⌘N means "I found it, move on" (as well as its
     /// normal re-detect role). Registered transiently for the current step.
     private func installManualAdvanceHotkey(forStep stepIndex: Int) {
+        // A refind re-enters here; an orphaned observer would swallow ⌃⌥⌘N forever.
+        KeyEventTap.shared.removeKeyObserver(keyObserverId)
         keyObserverId = KeyEventTap.shared.addKeyObserver(keyCode: 45, flags: KeyEventTap.cmdOptCtrl) { [weak self] in
             Task { @MainActor in
                 guard let self = self, self.isRunning, self.state == .showing,
@@ -1111,7 +1117,8 @@ final class GuidanceEngine: ObservableObject {
                 if let element {
                     guard let now = AXTreeReader.shared.liveFrame(of: element) else { self.refind("the target is gone"); return }
                     let centre = CGPoint(x: now.midX, y: now.midY)
-                    if AXTreeReader.shared.isCovered(element, at: centre) { self.refind("something covers the target"); return }
+                    // Once showTarget has handled a cover this step it shows the box anyway; re-finding again would loop.
+                    if !self.coverHandled, AXTreeReader.shared.isCovered(element, at: centre) { self.refind("something covers the target"); return }
                     if let old = shownFrame, abs(now.midX - old.midX) + abs(now.midY - old.midY) + abs(now.width - old.width) > 4 {
                         shownFrame = now
                         self.followTarget(to: now, stepIndex: stepIndex)
@@ -1134,7 +1141,7 @@ final class GuidanceEngine: ObservableObject {
     /// it, content that moved) finds the target again. Video or animation would change it every
     /// time, so at most 3 such re-finds per step.
     private func screenCheck(token: Int, stepIndex: Int) async {
-        guard let capture = await ScreenCapturer.shared.captureActiveScreen(),
+        guard let capture = await ScreenCapturer.shared.captureActiveScreen(scale: 0.25),
               isRunning, state == .showing, token == locateToken, stepIndex == currentStepIndex else { return }
         let screen = ScreenCoordinates.axFrame(of: capture.screen)
         let window = AXTreeReader.shared.targetFocusedWindowFrame().flatMap { Self.normalized($0, in: screen) }
@@ -1166,6 +1173,7 @@ final class GuidanceEngine: ObservableObject {
         guard steps.indices.contains(stepIndex) else { return }
         let centre = CGPoint(x: frame.midX, y: frame.midY)
         currentTargetAX = centre
+        lastStepCapture = nil   // the screenshot predates the move; harvest/IconMemory would pair it with the new spot
         if let box = highlightableFrame(frame) {
             OverlayWindowController.shared.showHighlight(axRect: box, caption: currentInstruction)
         } else {
@@ -1209,9 +1217,11 @@ final class GuidanceEngine: ObservableObject {
     private func presentAmbiguity(step: Step, primary: CGPoint, alternates: [CGPoint],
                                   capture: ScreenCapturer.Capture) async {
         let all = [primary] + alternates
+        let token = locateToken
         state = .showing
         stepLayer = "pick"
-        defer { startBoxWatch(element: nil, frame: nil) }
+        // The user can move on while the pick call is out; don't swap the new step's own watcher for this one.
+        defer { if token == locateToken { startBoxWatch(element: nil, frame: nil) } }
 
         // LEARNED PICK: if the user already chose among these look-alikes on a
         // previous run, don't ask again — point at the candidate nearest where
@@ -1237,7 +1247,6 @@ final class GuidanceEngine: ObservableObject {
         // the dot lands on a real element's exact centre. Falls back to badges
         // on any miss.
         if all.count >= 2 {
-            let token = locateToken
             // Badges go on the screenshot the candidate points came from, not a newer one.
             if let annotated = CandidateStamp.stamp(points: all, on: capture.image, screen: capture.screen) {
                 let target = step.targetLabel.isEmpty ? step.elementDescription : step.targetLabel
@@ -1337,7 +1346,7 @@ final class GuidanceEngine: ObservableObject {
                 userMessage: recoveryMessage
             )
         } catch {
-            print("[Engine] recover failed: \(error)")
+            DebugLogger.log("ENGINE", "recover failed: \(error)")
             return false
         }
 
@@ -1346,7 +1355,7 @@ final class GuidanceEngine: ObservableObject {
 
         // 1. Replan: replace remaining steps and continue from here.
         if result.replan, !result.steps.isEmpty {
-            print("[Engine] replanning \(result.steps.count) steps from index \(currentStepIndex)")
+            DebugLogger.log("ENGINE", "replanning \(result.steps.count) steps from index \(currentStepIndex)")
             replacePlan(from: currentStepIndex, with: result.steps)
             await executeStep(index: currentStepIndex)
             return true
@@ -1401,6 +1410,11 @@ final class GuidanceEngine: ObservableObject {
             )
             guard token == locateToken, isRunning else { return true }
             if let retry = retry {
+                // Keep the corrected label: a later re-find (scroll, page change) would
+                // otherwise look for the old one and pay for vision + recovery again.
+                if relabelIsClean, steps.indices.contains(currentStepIndex) {
+                    steps[currentStepIndex] = Self.relabelled(steps[currentStepIndex], label: relabel)
+                }
                 // Cache only a clean model label that the AX tree itself just
                 // confirmed (retry resolved to a real element). The cache is an
                 // AX-ONLY lookup next run, so an OCR-only label is dead weight
@@ -1567,6 +1581,29 @@ final class GuidanceEngine: ObservableObject {
         }
         steps = head + renumbered
         stepCount = steps.count
+    }
+
+    /// The step with its target label swapped for a recovery relabel; every other field kept.
+    static func relabelled(_ s: Step, label: String) -> Step {
+        Step(
+            index: s.index,
+            instruction: s.instruction,
+            findDescription: s.findDescription,
+            targetLabel: label,
+            elementDescription: s.elementDescription,
+            action: s.action,
+            key: s.key,
+            screenRegion: s.screenRegion,
+            targetType: s.targetType,
+            controlKind: s.controlKind,
+            anchorText: s.anchorText,
+            anchorPosition: s.anchorPosition,
+            autoAdvanceSeconds: s.autoAdvanceSeconds,
+            silent: s.silent,
+            advanceOnAnyClick: s.advanceOnAnyClick,
+            accessibleName: s.accessibleName,
+            awaitURL: s.awaitURL
+        )
     }
 
     private func applyUpdatedInstruction(_ instruction: String) {
@@ -1938,8 +1975,16 @@ final class GuidanceEngine: ObservableObject {
     /// and the labels the learner's own clicks confirmed.
     private func rememberPlan() {
         guard !taskName.isEmpty, !steps.isEmpty else { return }
-        GuideClient.shared.learnPlan(task: taskName, app: planAppName, steps: steps)
+        if Self.shouldRemember(runLog: runLog) {
+            GuideClient.shared.learnPlan(task: taskName, app: planAppName, steps: steps)
+        }
         commitStagedLabels()
+    }
+
+    /// A re-planned run carries one-off steps (a cookie banner, a dialog) that a repeat
+    /// would waste paid calls hunting for, so only an unchanged plan is remembered.
+    static func shouldRemember(runLog: [String]) -> Bool {
+        !runLog.contains { $0.hasPrefix("↻") }
     }
 
     private func commitStagedLabels() {

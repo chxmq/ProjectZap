@@ -23,13 +23,17 @@ enum GuideModule {
 
     /// The question Zap asked instead of planning ("Which app?"), so the user's next words answer
     /// it instead of starting a new request.
-    static var pendingQuestion: (task: String, question: String, asked: Date)?
+    static var pendingQuestion: (task: String, question: String, options: [String], asked: Date)?
 
-    /// The reply joined to the request it answers; nil when nothing was asked, or it was asked over
-    /// 3 minutes ago (then the reply is a new request). Either way the question is used up.
+    /// The reply joined to the request it answers; nil when nothing was asked, it was asked over
+    /// 3 minutes ago, or the reply is over 4 words and names none of the options (then the reply is
+    /// a new request, e.g. "what does this error mean?"). Either way the question is used up.
     static func answeringPending(_ reply: String, now: Date = Date()) -> String? {
         defer { pendingQuestion = nil }
-        guard let p = pendingQuestion, now.timeIntervalSince(p.asked) < 180 else { return nil }
+        guard let p = pendingQuestion, now.timeIntervalSince(p.asked) < 180,
+              reply.split(whereSeparator: \.isWhitespace).count <= 4
+                || p.options.contains(where: { reply.localizedCaseInsensitiveContains($0) })
+        else { return nil }
         return "\(p.task) (Zap asked: \(p.question) The user answered: \(reply))"
     }
 
@@ -39,6 +43,8 @@ enum GuideModule {
         guard !task.isEmpty else { return }
         pendingQuestion = nil
         if GuidanceEngine.shared.isRunning { GuidanceEngine.shared.stopGuidance() }
+        // Set before planning so the plan call (a task's largest) counts toward the task's cost.
+        DebugLogger.runID = String(UUID().uuidString.prefix(8))
         OverlayWindowController.shared.showBanner("Planning: “\(task)”…")
         do {
             // A fresh element list: the cached one can describe an earlier screen and invite made-up labels.
@@ -50,7 +56,7 @@ enum GuideModule {
             GuidanceEngine.shared.startGuidance(plan: plan)
         } catch let APIError.clarify(prompt, options) {
             // Vague request: ask instead of guessing; the next thing typed or said is the answer.
-            pendingQuestion = (task, prompt, Date())
+            pendingQuestion = (task, prompt, options, Date())
             let choices = options.isEmpty ? "" : " (\(options.joined(separator: " / ")))"
             OverlayWindowController.shared.showBanner("One question first: \(prompt)\(choices)", autoDismissAfter: 12)
             NotchModel.shared.showStatus("One question first: \(prompt)\(choices) Type or say your answer.")
@@ -61,6 +67,8 @@ enum GuideModule {
             Speaker.shared.speak("Sorry, I couldn't plan that.")
             DebugLogger.log("PLAN", "plan failed: \(error.localizedDescription)")
         }
+        // No guide started (a question or an error): later calls must not join this run.
+        if !GuidanceEngine.shared.isRunning { DebugLogger.runID = "" }
     }
 
     /// Keys the event tap owns: Esc stops a guide, holding right ⌘ (or ⌃⌥⌘V) talks,

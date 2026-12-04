@@ -10,9 +10,10 @@ import XCTest
 ///   ZAP_EVAL_DIR=/tmp/zap-eval ZAP_EVAL_PROVIDER=ollama ZAP_EVAL_MODEL=qwen3-vl:8b \
 ///     swift test --filter EvalTests
 ///
+/// ZAP_EVAL_PROVIDER is required: every fixture's screenshot goes to it.
 /// Optional: ZAP_EVAL_API_KEY (else the debug key file), ZAP_EVAL_FIXTURES (colon-separated folders;
-/// default: the harvest folder and repo evals/), ZAP_EVAL_ONLY=ground|plan|text (text = ground cases
-/// on text targets only), ZAP_EVAL_LIMIT=N.
+/// default: repo evals/ only; name EvalHarvest.folder here to send your harvested screenshots),
+/// ZAP_EVAL_ONLY=ground|plan|text (text = ground cases on text targets only), ZAP_EVAL_LIMIT=N.
 /// Writes one JSON line per case to $ZAP_EVAL_DIR/runs/<provider>-<model>.jsonl; scripts/zap_report.py
 /// turns the runs into tables.
 @MainActor
@@ -20,12 +21,15 @@ final class EvalTests: XCTestCase {
     func testScoreOneModelOnTheFixtures() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let outDir = env["ZAP_EVAL_DIR"] else { throw XCTSkip("set ZAP_EVAL_DIR to run the eval") }
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let (provider, model, folders) = try Self.choices(env, repo: repo)
 
         let settings = AppSettings.shared
-        if let raw = env["ZAP_EVAL_PROVIDER"] {
-            settings.llmBackend = try XCTUnwrap(LLMBackend(rawValue: raw), "unknown provider \(raw)")
-        }
-        if let model = env["ZAP_EVAL_MODEL"] { settings.llmModel = model }
+        let (realBackend, realModel) = (settings.llmBackend, settings.llmModel)
+        // Backend first: setting the model saves it as the current backend's choice.
+        defer { settings.llmBackend = realBackend; settings.llmModel = realModel }
+        settings.llmBackend = provider
+        settings.llmModel = model
         let realKeys = KeychainHelper.file
         defer { KeychainHelper.file = realKeys }
         if let key = env["ZAP_EVAL_API_KEY"] {
@@ -35,8 +39,6 @@ final class EvalTests: XCTestCase {
             try settings.setAPIKey(key)
         }
         settings.warmAPIKeyCache()
-        let provider = settings.llmBackend
-        let model = settings.llmModel
 
         let runs = URL(fileURLWithPath: outDir).appendingPathComponent("runs", isDirectory: true)
         try FileManager.default.createDirectory(at: runs, withIntermediateDirectories: true)
@@ -48,9 +50,6 @@ final class EvalTests: XCTestCase {
         // The run's usage lines stay out of the learner's own events log.
         DebugLogger.eventsURL = runs.appendingPathComponent("\(file).usage.jsonl")
 
-        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let folders = env["ZAP_EVAL_FIXTURES"].map { $0.split(separator: ":").map { URL(fileURLWithPath: String($0)) } }
-            ?? [EvalHarvest.folder, repo.appendingPathComponent("evals", isDirectory: true)]
         var cases: [(url: URL, json: [String: Any])] = []
         for folder in folders {
             let found = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?
@@ -75,7 +74,8 @@ final class EvalTests: XCTestCase {
         var hits = 0, scored = 0
         for c in cases {
             var row: [String: Any] = ["id": c.url.deletingPathExtension().lastPathComponent,
-                                      "provider": provider.rawValue, "chosenModel": model]
+                                      "provider": provider.rawValue, "chosenModel": model,
+                                      "onDevice": ModelClient.route().onDevice]   // the report prices only on-device calls as free
             for key in ["kind", "app", "targetType", "source", "task"] { row[key] = c.json[key] }
             ModelClient.lastUsage = nil
             let started = Date()
@@ -93,6 +93,8 @@ final class EvalTests: XCTestCase {
                 row["in"] = used.input
                 row["out"] = used.output
                 row["model"] = used.model
+                // The job's chain answered with another model: this row does not score the named one.
+                if used.model != model { row["fallback"] = true }
             }
             if let hit = row["hit"] as? Bool { scored += 1; hits += hit ? 1 : 0 }
             let line = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]) + Data("\n".utf8)
@@ -103,6 +105,20 @@ final class EvalTests: XCTestCase {
             print("[eval] \(row["id"] ?? "") hit=\(row["hit"] ?? "-") recall=\(row["recall"] ?? "-") \(row["error"] ?? "")")
         }
         print("[eval] \(provider.rawValue)/\(model): \(hits)/\(scored) ground hits, \(cases.count) cases → \(resultURL.path)")
+    }
+
+    /// Every fixture's screenshot goes to the provider, so both are chosen on purpose: the provider is
+    /// never the app's own (a cloud one), and the harvest folder (real screenshots of this Mac's
+    /// screen) is read only when ZAP_EVAL_FIXTURES names it. The model is ZAP_EVAL_MODEL or the
+    /// provider's default, never one left in Settings by an earlier run.
+    nonisolated static func choices(_ env: [String: String], repo: URL) throws -> (provider: LLMBackend, model: String, folders: [URL]) {
+        guard let raw = env["ZAP_EVAL_PROVIDER"] else {
+            throw XCTSkip("set ZAP_EVAL_PROVIDER: the eval never falls back to the app's own provider")
+        }
+        let provider = try XCTUnwrap(LLMBackend(rawValue: raw), "unknown provider \(raw)")
+        let folders = env["ZAP_EVAL_FIXTURES"].map { $0.split(separator: ":").map { URL(fileURLWithPath: String($0)) } }
+            ?? [repo.appendingPathComponent("evals", isDirectory: true)]
+        return (provider, env["ZAP_EVAL_MODEL"] ?? provider.defaultModel, folders)
     }
 
     /// Box truth: the centre must fall inside the true box. Point truth (the learner's own click):
@@ -146,7 +162,7 @@ final class EvalTests: XCTestCase {
 
     /// Recall of the finished run's labels, in order, in the new plan's steps.
     private func scorePlan(_ fixture: [String: Any], into row: inout [String: Any]) async throws {
-        let expect = (fixture["expect"] as? [String] ?? []).map { $0.lowercased() }
+        let expect = fixture["expect"] as? [String] ?? []
         let plan: GuidePlan
         do {
             plan = try await GuideClient.shared.generatePlan(task: fixture["task"] as? String ?? "",
@@ -157,13 +173,27 @@ final class EvalTests: XCTestCase {
             row["recall"] = 0.0
             return
         }
-        var next = 0
-        for step in plan.steps where next < expect.count {
-            let text = "\(step.targetLabel) \(step.instruction) \(step.accessibleName)".lowercased()
-            if text.contains(expect[next]) { next += 1 }
-        }
         row["steps"] = plan.steps.count
         row["labels"] = plan.steps.map { $0.targetLabel.isEmpty ? $0.instruction : $0.targetLabel }
-        row["recall"] = expect.isEmpty ? 1.0 : Double(next) / Double(expect.count)
+        row["recall"] = Self.planRecall(plan.steps, expect: expect)
+    }
+
+    /// Share of `expect` the steps name, in order: whole words, any case, in what a step clicks or
+    /// presses (its label, screen-reader name, a key step's key). Never the instruction: it echoes
+    /// the task, so "Open Settings to change the wallpaper" would find "wallpaper".
+    nonisolated static func planRecall(_ steps: [Step], expect: [String]) -> Double {
+        func words(_ s: String) -> String {
+            " " + s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ") + " "
+        }
+        var next = 0
+        for step in steps where next < expect.count {
+            let want = expect[next]
+            let named = [step.targetLabel, step.accessibleName, step.action == .key ? step.key ?? "" : ""]
+            // A label with no words ("+") equals the field; its empty word list is in every empty field.
+            if named.contains(where: { $0.lowercased() == want.lowercased() || (words(want) != "  " && words($0).contains(words(want))) }) {
+                next += 1
+            }
+        }
+        return expect.isEmpty ? 1.0 : Double(next) / Double(expect.count)
     }
 }

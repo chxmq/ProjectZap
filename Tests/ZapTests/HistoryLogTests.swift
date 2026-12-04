@@ -21,9 +21,9 @@ final class HistoryLogTests: XCTestCase {
     func testAStoppedRunKeepsItsStepsAndHowFarItGot() throws {
         let store = HistoryStore(folder: folder)
         let steps = ["Click File", "Click New Folder"]
-        store.recordGuide(task: "Make a folder", app: "Finder", steps: steps, from: nil, tested: false, helped: true,
+        store.recordGuide(task: "Make a folder", app: "Finder", steps: steps, from: nil,
                           finished: false, log: [], outcome: "Started, not finished.")
-        store.recordGuide(task: "Make a folder", app: "Finder", steps: steps, from: nil, tested: false, helped: true,
+        store.recordGuide(task: "Make a folder", app: "Finder", steps: steps, from: nil,
                           finished: false, log: ["1. Click File → you clicked “File”", "2. Click New Folder → stopped here"],
                           outcome: "Stopped at step 2 of 2 after 9 s.")
         let reloaded = HistoryStore(folder: folder).entries

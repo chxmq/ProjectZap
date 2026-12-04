@@ -12,7 +12,7 @@ final class Speaker {
     private init() {}
 
     func speak(_ text: String) {
-        speak(text, language: LanguagePreference.current.voice?.language ?? "en-US")
+        speak(text, language: LanguagePreference.current.rawValue)
     }
 
     /// `language` picks the Apple voice. A new line cuts off the one before it.

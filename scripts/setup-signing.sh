@@ -27,7 +27,10 @@ allow_codesign() {
   fi
 }
 
-if security find-identity -v -p codesigning | grep -q "\"$CERT_NAME\""; then
+# find-certificate too: if the trust step failed earlier the cert is not a valid identity,
+# and without this every rerun imports another copy.
+if security find-identity -v -p codesigning | grep -q "\"$CERT_NAME\"" \
+  || security find-certificate -c "$CERT_NAME" >/dev/null 2>&1; then
   echo "==> Code signing identity already exists: $CERT_NAME"
   allow_codesign
   echo "    Run ./scripts/build-app.sh to use it."

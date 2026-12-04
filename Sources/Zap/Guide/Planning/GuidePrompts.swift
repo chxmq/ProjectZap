@@ -566,7 +566,8 @@ Rules for steps (when replanning): "action" is one of click/type/key/info.
 """#
 
     /// The user turn for planning: the task plus whatever grounding the client has.
-    static func planUser(task: String, screenContext: String, sessionContext: String, userContext: String) -> String {
+    static func planUser(task: String, screenContext: String, sessionContext: String, userContext: String,
+                         language: LanguagePreference = .current) -> String {
         var prompt = "Task: \(task)"
         let userContext = String(userContext.trimmingCharacters(in: .whitespacesAndNewlines).prefix(400))
         if !userContext.isEmpty {
@@ -617,11 +618,20 @@ Ground the plan in this snapshot:
 - If the task needs an app that is NOT in the snapshot, plan its launch normally (Dock/Spotlight).
 """#
         }
-        return prompt
+        return prompt + languageLine(language)
+    }
+
+    /// The Hindi/Punjabi voice reads the instructions aloud, so they must be written in that language.
+    private static func languageLine(_ language: LanguagePreference) -> String {
+        switch language {
+        case .english: return ""
+        case .hindi: return "\n\nWrite every instruction and any question in Hindi."
+        case .punjabi: return "\n\nWrite every instruction and any question in Punjabi."
+        }
     }
 
     static func recoveryUser(task: String, stepIndex: Int, totalSteps: Int, instruction: String,
-                             targetLabel: String, userMessage: String) -> String {
+                             targetLabel: String, userMessage: String, language: LanguagePreference = .current) -> String {
         var text = "Task: \(task)\nStuck on step \(stepIndex) of \(totalSteps).\nStep instruction: \(instruction)\n"
         text += "Element we looked for: \(targetLabel.isEmpty ? "(no text label)" : targetLabel)\n"
         let said = userMessage.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -630,7 +640,7 @@ Ground the plan in this snapshot:
         } else if !said.isEmpty {
             text += "The user just said (spoken feedback — treat as the source of truth): \"\(said)\"\n"
         }
-        return text + "Analyze the screenshot and respond with RELABEL, SCROLL or REPLAN JSON."
+        return text + "Analyze the screenshot and respond with RELABEL, SCROLL or REPLAN JSON." + languageLine(language)
     }
 
     /// `pixelSize` set: ask for boxes in pixels of that image (Claude's native space) instead of the 0-1000 grid.

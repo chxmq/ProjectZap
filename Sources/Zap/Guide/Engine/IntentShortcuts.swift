@@ -28,11 +28,12 @@ enum IntentShortcuts {
 
         // 2. Web search — ONLY when the engine is named ("search X on google",
         //    "google X", "youtube X", "search youtube for X").
-        if let (query, engine) = searchQuery(in: lower, original: text) {
-            let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
-            let url = engine == "youtube"
-                ? URL(string: "https://www.youtube.com/results?search_query=\(encoded)")!
-                : URL(string: "https://www.google.com/search?q=\(encoded)")!
+        //    No buildable URL → fall through to the planner instead of crashing.
+        if let (query, engine) = searchQuery(in: lower, original: text),
+           let encoded = query.addingPercentEncoding(withAllowedCharacters: queryValueAllowed),
+           let url = URL(string: engine == "youtube"
+                ? "https://www.youtube.com/results?search_query=\(encoded)"
+                : "https://www.google.com/search?q=\(encoded)") {
             return .webSearch(query: query, engine: engine, url: url)
         }
 
@@ -71,6 +72,10 @@ enum IntentShortcuts {
     }
 
     // MARK: - Matching helpers
+
+    /// Query-safe characters minus those engines read as form syntax:
+    /// `&` would cut "tom & jerry" short, `+` would turn "c++" into spaces.
+    private static let queryValueAllowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=#"))
 
     private static func explicitURL(in text: String, lower: String) -> URL? {
         // Full URLs.

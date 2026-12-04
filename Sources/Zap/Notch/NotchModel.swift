@@ -35,20 +35,17 @@ final class NotchModel: ObservableObject {
         historyChanges = session.store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
-    /// The answer a guide was started from, and the task it planned, so the finished guide takes its place in History.
+    /// While a guide plans: the answer it was started from and the task asked, so the guide takes its place in History.
     private var guideOrigin: (entry: UUID, task: String)?
 
-    /// A guide joins History when it starts and is updated when it ends; a finished try-first run is
-    /// graded (no pointing needed means remembered).
+    /// A guide joins History when it starts and is updated when it ends.
     private func recordGuide(_ note: Notification, finished: Bool) {
         guard let info = note.userInfo, let task = info["task"] as? String,
               let steps = info["steps"] as? [String], !steps.isEmpty else { return }
-        let origin = guideOrigin?.task == task ? guideOrigin?.entry : nil
-        guideOrigin = nil
+        // The task check skips the stop of a guide this one replaced, which is posted while it plans.
+        let origin = guideOrigin.flatMap { GuideMemory.taskKey($0.task) == GuideMemory.taskKey(task) ? $0.entry : nil }
         session.store.recordGuide(task: task, app: (info["app"] as? String) ?? "", steps: steps, from: origin,
-                                  tested: finished && (info["fade"] as? String) == GuideFade.tryFirst.rawValue,
-                                  helped: (info["helped"] as? Bool) ?? true, finished: finished,
-                                  log: info["log"] as? [String], outcome: info["outcome"] as? String)
+                                  finished: finished, log: info["log"] as? [String], outcome: info["outcome"] as? String)
     }
 
     /// A line Zap once put in an overhead banner, now shown in the notch.
@@ -101,16 +98,17 @@ final class NotchModel: ObservableObject {
         await session.ask()
     }
 
-    func guide(_ task: String) async {
+    /// `origin` is the answer the guide replaces in History: only "Show me on screen" passes one.
+    func guide(_ task: String, from origin: UUID? = nil) async {
         // A typed and a spoken task can both arrive mid-plan; a second plan call costs money and replaces the first.
         guard !planning else { return NSLog("[Zap] guide: already planning, ignoring “%@”", task) }
-        let answer = session.recordID
         session.reset()
         planning = true
-        defer { planning = false }
+        // Set before planning: the start notification is recorded inside GuideModule.guide. Cleared after,
+        // so a plan that never started cannot hand this answer to a later guide.
+        guideOrigin = origin.map { ($0, task) }
+        defer { planning = false; guideOrigin = nil }
         await GuideModule.guide(task: task)
-        let engine = GuidanceEngine.shared
-        guideOrigin = answer.flatMap { engine.isRunning ? ($0, engine.currentTask) : nil }
     }
 
     /// Back to the empty field, clearing any answer and its ring on screen.
@@ -120,7 +118,7 @@ final class NotchModel: ObservableObject {
         page = .home
     }
 
-    /// The mic button and ⇧⌘L: tap to talk; tap again, or go quiet, to send.
+    /// The mic button and ⌃⌥⌘L: tap to talk; tap again, or go quiet, to send.
     /// MicHandler answers every capture exactly once, so `listening` always resets
     /// (push-to-talk taking the mic ends this one as `.cancelled`).
     func toggleListening() {
@@ -165,9 +163,13 @@ final class NotchModel: ObservableObject {
 
     static func runs(_ entry: HistoryEntry) -> Int { LearnerProgress.completions(of: entry.question) }
 
-    static func ago(_ date: Date, now: Date = Date()) -> String {
+    private static let agoFormatter: RelativeDateTimeFormatter = {
         let f = RelativeDateTimeFormatter()
         f.unitsStyle = .abbreviated
-        return f.localizedString(for: date, relativeTo: now)
+        return f
+    }()
+
+    static func ago(_ date: Date, now: Date = Date()) -> String {
+        agoFormatter.localizedString(for: date, relativeTo: now)
     }
 }

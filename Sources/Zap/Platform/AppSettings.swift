@@ -72,6 +72,12 @@ enum LLMBackend: String, CaseIterable, Identifiable {
         }
     }
 
+    /// True when a non-empty key lacks this provider's `keyPrefix`; Settings warns but still saves it.
+    func keyMismatch(_ key: String) -> Bool {
+        guard let keyPrefix, !key.isEmpty else { return false }
+        return !key.hasPrefix(keyPrefix)
+    }
+
     /// Defaults earlier builds saved that no longer serve requests; a saved one means "use the current default".
     static func isRetired(_ model: String) -> Bool {
         model.hasPrefix("gemini-2.")
@@ -111,14 +117,15 @@ enum HotkeyAction: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// ⌃⌥⌘, like Zap's built-ins: the tap consumes hotkeys, and ⇧⌘ combos belong to other apps (⇧⌘G = Go to Folder).
     var defaultBinding: HotkeyBinding {
-        let cmdShift = NSEvent.ModifierFlags([.command, .shift]).rawValue
+        let ctrlOptCmd = NSEvent.ModifierFlags([.control, .option, .command]).rawValue
         switch self {
-        case .openZap: return HotkeyBinding(keyCode: 49 /* Space */, flags: cmdShift)
-        case .toggleZap: return HotkeyBinding(keyCode: 41 /* ; */, flags: cmdShift)
-        case .speak: return HotkeyBinding(keyCode: 37 /* L */, flags: cmdShift)
-        case .nextStep: return HotkeyBinding(keyCode: 5 /* G */, flags: cmdShift)
-        case .history: return HotkeyBinding(keyCode: 16 /* Y */, flags: cmdShift)
+        case .openZap: return HotkeyBinding(keyCode: 49 /* Space */, flags: ctrlOptCmd)
+        case .toggleZap: return HotkeyBinding(keyCode: 41 /* ; */, flags: ctrlOptCmd)
+        case .speak: return HotkeyBinding(keyCode: 37 /* L */, flags: ctrlOptCmd)
+        case .nextStep: return HotkeyBinding(keyCode: 5 /* G */, flags: ctrlOptCmd)
+        case .history: return HotkeyBinding(keyCode: 16 /* Y */, flags: ctrlOptCmd)
         }
     }
 }
@@ -307,8 +314,29 @@ final class AppSettings: ObservableObject {
         hotkeyBindings[action] ?? action.defaultBinding
     }
 
-    func setBinding(_ binding: HotkeyBinding, for action: HotkeyAction) {
+    /// Saves `binding` unless `rejection` refuses it; returns the reason it was refused.
+    @discardableResult
+    func setBinding(_ binding: HotkeyBinding, for action: HotkeyAction) -> String? {
+        if let reason = Self.rejection(for: binding, action: action, existing: hotkeyBindings) { return reason }
         hotkeyBindings[action] = binding
+        return nil
+    }
+
+    /// Why `binding` can't be `action`'s hotkey, or nil. The tap consumes the combo system-wide and
+    /// matches modifiers exactly, so ⇧/⌥-only combos would eat typed characters, and a combo
+    /// already registered elsewhere would never fire.
+    static func rejection(for binding: HotkeyBinding, action: HotkeyAction,
+                          existing: [HotkeyAction: HotkeyBinding]) -> String? {
+        let flags = HotkeyManager.tapFlags(binding)
+        guard !flags.isDisjoint(with: [.maskCommand, .maskControl]) else { return "Needs ⌘ or ⌃" }
+        // GuideModule's built-ins: ⌃⌥⌘V hold-to-talk, ⌃⌥⌘N re-detect.
+        if flags == KeyEventTap.cmdOptCtrl && [9, 45].contains(binding.keyCode) { return "Reserved by Zap" }
+        if let other = existing.first(where: {
+            $0.key != action && $0.value.keyCode == binding.keyCode && HotkeyManager.tapFlags($0.value) == flags
+        })?.key {
+            return "Used by \(other.displayName)"
+        }
+        return nil
     }
 
     func resetBinding(for action: HotkeyAction) {
@@ -329,6 +357,12 @@ final class AppSettings: ObservableObject {
         return parts.joined() + HotkeyKeycodes.label(for: binding.keyCode)
     }
 
+    /// Stored numbers come from UserDefaults (editable by hand); a plain UInt16(-1) would trap at launch.
+    static func decodeBinding(keyCode: Int, flags: Int, action: HotkeyAction) -> HotkeyBinding {
+        guard let k = UInt16(exactly: keyCode), let f = UInt(exactly: flags) else { return action.defaultBinding }
+        return HotkeyBinding(keyCode: k, flags: f)
+    }
+
     private func persistHotkeys() {
         var raw: [String: [String: Int]] = [:]
         for (action, binding) in hotkeyBindings {
@@ -345,7 +379,8 @@ final class AppSettings: ObservableObject {
         static let llmModelPerProvider = "zap.llmModel.byProvider"
         static let ollamaBaseURL = "zap.ollama.baseURL"
         static let customLocalBaseURL = "zap.customLocal.baseURL"
-        static let hotkeyBindings = "zap.hotkeyBindings.v2"
+        // v3: defaults moved from ⇧⌘ to ⌃⌥⌘; custom bindings reset once (pre-release).
+        static let hotkeyBindings = "zap.hotkeyBindings.v3"
         // Legacy keys kept only for one-time migration in init():
         static let legacyPrimaryHotkeyFlags = "zap.primaryHotkeyFlags"
         static let legacyPrimaryHotkeyKeyCode = "zap.primaryHotkeyKeyCode"
@@ -393,7 +428,7 @@ final class AppSettings: ObservableObject {
             var loaded: [HotkeyAction: HotkeyBinding] = [:]
             for action in HotkeyAction.allCases {
                 if let entry = raw[action.rawValue], let k = entry["k"], let f = entry["f"] {
-                    loaded[action] = HotkeyBinding(keyCode: UInt16(k), flags: UInt(f))
+                    loaded[action] = Self.decodeBinding(keyCode: k, flags: f, action: action)
                 } else {
                     loaded[action] = action.defaultBinding
                 }
@@ -406,9 +441,9 @@ final class AppSettings: ObservableObject {
                 bindings[action] = action.defaultBinding
             }
             if defaults.object(forKey: Keys.legacyPrimaryHotkeyKeyCode) != nil {
-                let code = UInt16(defaults.integer(forKey: Keys.legacyPrimaryHotkeyKeyCode))
-                let flags = UInt(defaults.integer(forKey: Keys.legacyPrimaryHotkeyFlags))
-                bindings[.toggleZap] = HotkeyBinding(keyCode: code, flags: flags)
+                bindings[.toggleZap] = Self.decodeBinding(
+                    keyCode: defaults.integer(forKey: Keys.legacyPrimaryHotkeyKeyCode),
+                    flags: defaults.integer(forKey: Keys.legacyPrimaryHotkeyFlags), action: .toggleZap)
             }
             hotkeyBindings = bindings
         }

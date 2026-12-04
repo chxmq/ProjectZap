@@ -301,7 +301,7 @@ private struct AnswerSection: View {
         HStack(spacing: 8) {
             // A how-to can be walked on screen; a mistake or exercise stays hint-first.
             if d.direct == true {
-                PrimaryButton(title: "Show me on screen") { Task { await notch.guide(d.question) } }
+                PrimaryButton(title: "Show me on screen") { Task { await notch.guide(d.question, from: session.recordID) } }
             }
             SecondaryButton(title: "Explain more") {
                 session.replyText = "Explain that in more detail, with a small example."

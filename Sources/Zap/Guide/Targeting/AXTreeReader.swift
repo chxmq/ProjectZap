@@ -64,6 +64,8 @@ final class AXTreeReader: @unchecked Sendable {
     /// the synchronous getTargetAppElements() calls in the same resolve return
     /// instantly and the UI stays responsive during the (up to 2.5s) walk. Call
     /// once at the start of each locate; it always refreshes (fresh per step).
+    /// @MainActor: the pid and the cache are written on main; only the walk runs on axReadQueue.
+    @MainActor
     func prewarmTargetElements() async {
         let pid = TargetAppTracker.shared.targetPID
             ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -73,7 +75,7 @@ final class AXTreeReader: @unchecked Sendable {
                 cont.resume(returning: self.elements(forPID: pid, roles: Self.interactiveRoles))
             }
         }
-        await MainActor.run { self.targetElementCache = (pid, els) }
+        targetElementCache = (pid, els)
     }
 
     /// Returns the AX element tree of the *target* app — the app the user is
@@ -104,6 +106,7 @@ final class AXTreeReader: @unchecked Sendable {
         ["AXButton", "AXMenuItem", "AXCheckBox", "AXLink", "AXRadioButton",
          "AXImage", "AXMenuButton", "AXPopUpButton"]
 
+    @MainActor // reads the target pid on main, where TargetAppTracker writes it
     func deepFindByName(_ name: String, restrictRect: CGRect? = nil, preferRect: CGRect? = nil) async -> AXElementInfo? {
         let words = name.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
@@ -305,13 +308,8 @@ final class AXTreeReader: @unchecked Sendable {
             ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
         guard let pid = pid else { return nil }
         let app = AXUIElementCreateApplication(pid)
-
-        var winRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &winRef) != .success || winRef == nil {
-            AXUIElementCopyAttributeValue(app, kAXMainWindowAttribute as CFString, &winRef)
-        }
-        guard let winRef = winRef else { return nil }
-        return (winRef as! AXUIElement)
+        return Self.copyElementAttribute(app, kAXFocusedWindowAttribute)
+            ?? Self.copyElementAttribute(app, kAXMainWindowAttribute)
     }
 
     /// Frame (AX coords) of the web-page CONTENT area of the target browser's
@@ -431,9 +429,7 @@ final class AXTreeReader: @unchecked Sendable {
         }
 
         // Else a standalone dialog window (focused, else any).
-        var focusedRef: CFTypeRef?
-        AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &focusedRef)
-        let candidates = [focusedRef].compactMap { $0 as! AXUIElement? } + windows
+        let candidates = [Self.copyElementAttribute(app, kAXFocusedWindowAttribute)].compactMap { $0 } + windows
         for win in candidates {
             let role = copyStringAttribute(win, kAXRoleAttribute)
             let subrole = copyStringAttribute(win, kAXSubroleAttribute)
@@ -467,9 +463,7 @@ final class AXTreeReader: @unchecked Sendable {
                 if f.width > 1, f.height > 1 { return sheet }
             }
         }
-        var focusedRef: CFTypeRef?
-        AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &focusedRef)
-        let candidates = [focusedRef].compactMap { $0 as! AXUIElement? } + windows
+        let candidates = [Self.copyElementAttribute(app, kAXFocusedWindowAttribute)].compactMap { $0 } + windows
         for win in candidates {
             let role = copyStringAttribute(win, kAXRoleAttribute)
             let subrole = copyStringAttribute(win, kAXSubroleAttribute)
@@ -543,10 +537,8 @@ final class AXTreeReader: @unchecked Sendable {
                     axElement: element
                 )
             }
-            var parentRef: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &parentRef) == .success,
-                  let parent = parentRef else { break }
-            element = parent as! AXUIElement
+            guard let parent = Self.copyElementAttribute(element, kAXParentAttribute) else { break }
+            element = parent
         }
         return nil
     }
@@ -583,10 +575,8 @@ final class AXTreeReader: @unchecked Sendable {
         var element = start
         for _ in 0...depth {
             if CFEqual(element, other) { return true }
-            var parentRef: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &parentRef) == .success,
-                  let parent = parentRef else { return false }
-            element = parent as! AXUIElement
+            guard let parent = copyElementAttribute(element, kAXParentAttribute) else { return false }
+            element = parent
         }
         return false
     }
@@ -620,13 +610,9 @@ final class AXTreeReader: @unchecked Sendable {
         let pid = TargetAppTracker.shared.targetPID
             ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
         var focusedTitle = ""
-        if let pid = pid {
-            let app = AXUIElementCreateApplication(pid)
-            var winRef: CFTypeRef?
-            if AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &winRef) == .success,
-               let winRef = winRef {
-                focusedTitle = copyStringAttribute(winRef as! AXUIElement, kAXTitleAttribute)
-            }
+        if let pid = pid,
+           let window = Self.copyElementAttribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute) {
+            focusedTitle = copyStringAttribute(window, kAXTitleAttribute)
         }
         let sheet = targetFocusedDialogFrame() != nil
         // Opening a menu is a real screen change but adds no window — without
@@ -645,12 +631,10 @@ final class AXTreeReader: @unchecked Sendable {
         guard let pid = pid else { return false }
         let app = AXUIElementCreateApplication(pid)
 
-        var menuBarRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXMenuBarAttribute as CFString, &menuBarRef) == .success,
-              let menuBar = menuBarRef else { return false }
+        guard let menuBar = Self.copyElementAttribute(app, kAXMenuBarAttribute) else { return false }
 
         var childrenRef: CFTypeRef?
-        AXUIElementCopyAttributeValue(menuBar as! AXUIElement, kAXChildrenAttribute as CFString, &childrenRef)
+        AXUIElementCopyAttributeValue(menuBar, kAXChildrenAttribute as CFString, &childrenRef)
         guard let items = childrenRef as? [AXUIElement] else { return false }
 
         for item in items {
@@ -771,19 +755,31 @@ final class AXTreeReader: @unchecked Sendable {
         return (value as? String) ?? ""
     }
 
-    private func copyFrame(_ element: AXUIElement) -> CGRect {
-        var positionRef: CFTypeRef?
-        var sizeRef: CFTypeRef?
-        AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionRef)
-        AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeRef)
+    /// An element-valued attribute (parent, focused window, menu bar), or nil when
+    /// the read fails or returns another type. CF casts never check the type, so
+    /// both are checked here before casting.
+    static func copyElementAttribute(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement) // safe after the CFGetTypeID check
+    }
 
+    /// The element's frame, or .zero for any part that cannot be read.
+    func copyFrame(_ element: AXUIElement) -> CGRect {
+        func axValue(_ attribute: String) -> AXValue? {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
+                  let value, CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+            return (value as! AXValue) // safe after the CFGetTypeID check
+        }
         var cgPosition = CGPoint.zero
         var cgSize = CGSize.zero
-        if let pos = positionRef {
-            AXValueGetValue(pos as! AXValue, .cgPoint, &cgPosition)
+        if let pos = axValue(kAXPositionAttribute) {
+            AXValueGetValue(pos, .cgPoint, &cgPosition)
         }
-        if let sz = sizeRef {
-            AXValueGetValue(sz as! AXValue, .cgSize, &cgSize)
+        if let sz = axValue(kAXSizeAttribute) {
+            AXValueGetValue(sz, .cgSize, &cgSize)
         }
         return CGRect(origin: cgPosition, size: cgSize)
     }

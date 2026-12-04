@@ -117,7 +117,6 @@ final class VisionFallback {
             }
             return Result(axPoint: axPoint, axFrame: axFrame, visionLabel: resolvedLabel, rawBBox: fullBBox, confidence: response.confidence, containerFrame: containerFrame, hint: hint)
         } catch {
-            print("[VisionFallback] request failed: \(error)")
             DebugLogger.log("GEMINI", "request failed: \(error.localizedDescription)")
             return nil
         }
@@ -130,7 +129,7 @@ final class VisionFallback {
     func bboxToAX(_ bbox: [Double], screen: NSScreen, crop: CGRect? = nil) -> CGPoint? {
         let xMin = bbox[0], yMin = bbox[1], xMax = bbox[2], yMax = bbox[3]
         guard xMin >= 0, yMin >= 0, xMax <= 1000, yMax <= 1000, xMin < xMax, yMin < yMax else {
-            print("[VisionFallback] out-of-range bbox: \(bbox)")
+            DebugLogger.log("GEMINI", "out-of-range bbox: \(bbox)")
             return nil
         }
         let r = bboxToAXRect(bbox, screen: screen, crop: crop)

@@ -95,22 +95,26 @@ PLIST
 #   4. Self-signed "Zap Local Signer" (fallback from setup-signing.sh)
 #   5. Ad-hoc (worst — TCC will reset every rebuild)
 SIGN_IDENTITY="${ZAP_SIGNING_IDENTITY:-}"
+SIGN_NAME="$SIGN_IDENTITY"
 if [[ -z "$SIGN_IDENTITY" ]]; then
   IDS="$(security find-identity -v -p codesigning 2>/dev/null || true)"
   for needle in "Developer ID Application" "Apple Development" "Mac Developer" "Zap Local Signer"; do
     matches="$(echo "$IDS" | grep -c "\"$needle" || true)"
     if [[ "$matches" -gt 1 ]]; then
       echo "==> WARNING: Found $matches '$needle' identities. Pinning is recommended:" >&2
-      echo "    Set ZAP_SIGNING_IDENTITY=\"<full identity name>\" before building." >&2
+      echo "    Set ZAP_SIGNING_IDENTITY=\"<SHA-1 hash or full identity name>\" before building." >&2
       echo "$IDS" | grep "\"$needle" | sed 's/^/      /' >&2
     fi
     if [[ "$matches" -ge 1 ]]; then
-      SIGN_IDENTITY="$(echo "$IDS" | grep "\"$needle" | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
+      line="$(echo "$IDS" | grep "\"$needle" | head -n 1)"
+      SIGN_NAME="$(echo "$line" | sed -E 's/.*"([^"]+)".*/\1/')"
+      # Sign by SHA-1 hash: two certs with the same name (e.g. a renewed one) make codesign fail "ambiguous".
+      SIGN_IDENTITY="$(echo "$line" | awk '{print $2}')"
       break
     fi
   done
 fi
-echo "==> Code signing identity: ${SIGN_IDENTITY:-(ad-hoc fallback)}"
+echo "==> Code signing identity: ${SIGN_NAME:-(ad-hoc fallback)}"
 
 # Strip extended attributes that can perturb the signature
 xattr -cr "$APP_DIR" 2>/dev/null || true

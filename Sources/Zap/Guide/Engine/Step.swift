@@ -74,11 +74,12 @@ struct Step: Codable, Identifiable {
     }
 
     /// A step that can't be undone, moves money, or touches passwords and sign-in. Zap never
-    /// clicks for the learner, so the guard is a clear caution before they click.
-    /// Only a CLICK can do the damage: an info or typing step that merely mentions a word
+    /// clicks for the learner, so the guard is a clear caution before they act.
+    /// Only a click or a key press can do the damage (every shortcut is a key step, e.g.
+    /// Shift+Command+Delete): an info or typing step that merely mentions a word
     /// ("enter your email and password") must not get a "may not be undoable" warning.
     var isRisky: Bool {
-        action == .click && "\(instruction) \(targetLabel) \(elementDescription)"
+        (action == .click || action == .key) && "\(instruction) \(targetLabel) \(elementDescription)"
             .range(of: Self.riskyPattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 

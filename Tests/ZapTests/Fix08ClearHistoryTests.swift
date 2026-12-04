@@ -28,7 +28,9 @@ final class Fix08ClearHistoryTests: XCTestCase {
     }
 
     func testClearingCompletionsResetsEveryTask() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "zap.fix08.tests.\(UUID())"))
+        let suite = "zap.fix08.tests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
         LearnerProgress.recordCompletion(of: "Make a new folder", defaults: defaults)
         LearnerProgress.recordCompletion(of: "Empty the bin", defaults: defaults)
         LearnerProgress.clear(defaults: defaults)

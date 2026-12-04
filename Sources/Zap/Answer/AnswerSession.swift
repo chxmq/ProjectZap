@@ -129,9 +129,8 @@ final class AnswerSession: ObservableObject {
             if var entry = record {
                 entry.solved = solved
                 entry.thread = thread.flatMap { ["You: \($0.student)", "Zap: \($0.tutor)"] }
-                if answer.gave_answer { entry.rung = AnswerTutor.Rung.solution.rawValue }
                 record = entry
-                store.upsert(entry)
+                store.update(entry)
             }
             cue(justSolved ? "Hero" : "Glass")
             say(answer.reply, then: Self.nextStep(solved: solved, boxed: !answer.solved && !found.isEmpty))

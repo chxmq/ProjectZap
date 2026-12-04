@@ -409,7 +409,7 @@ private struct APIKeyConfigView: View {
         apiKeyStatus = settings.apiKey == nil
             ? "No API key saved for \(settings.llmBackend.displayName)"
             : "API key saved in \(KeychainHelper.storeName) for \(settings.llmBackend.displayName)"
-        if let saved = settings.apiKey, let prefix = settings.llmBackend.keyPrefix, !saved.hasPrefix(prefix) {
+        if let saved = settings.apiKey, settings.llmBackend.keyMismatch(saved), let prefix = settings.llmBackend.keyPrefix {
             apiKeyStatusIsError = true
             apiKeyStatus = "\(settings.llmBackend.displayName) keys start with “\(prefix)”, but the saved one starts with “\(saved.prefix(3))…”. Paste the whole key again."
         }
@@ -424,7 +424,7 @@ private struct APIKeyConfigView: View {
                 ? "No API key saved for \(settings.llmBackend.displayName)"
                 : "Saved in \(KeychainHelper.storeName) for \(settings.llmBackend.displayName)"
             // Saved anyway, in case a provider changes its format; but a cut-off paste is the usual cause of "key rejected".
-            if let prefix = settings.llmBackend.keyPrefix, !trimmed.isEmpty, !trimmed.hasPrefix(prefix) {
+            if settings.llmBackend.keyMismatch(trimmed), let prefix = settings.llmBackend.keyPrefix {
                 apiKeyStatusIsError = true
                 apiKeyStatus = "Saved, but \(settings.llmBackend.displayName) keys start with “\(prefix)” and this one starts with “\(trimmed.prefix(3))…”. Check you copied all of it."
             }
@@ -1296,19 +1296,27 @@ private struct HotkeyRow: View {
     @ObservedObject var settings: AppSettings
     @State private var isRecording = false
     @State private var monitor: Any?
+    @State private var rejection: String?
 
     var body: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(action.displayName)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(ZapTheme.ink)
-                Text(action.description)
-                    .font(.system(size: 11))
-                    .foregroundStyle(ZapTheme.inkSoft)
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(action.displayName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(ZapTheme.ink)
+                    Text(action.description)
+                        .font(.system(size: 11))
+                        .foregroundStyle(ZapTheme.inkSoft)
+                }
+                Spacer()
+                recorderField
             }
-            Spacer()
-            recorderField
+            if let rejection {
+                Text(rejection)
+                    .font(.system(size: 11))
+                    .foregroundStyle(ZapTheme.mars)
+            }
         }
         .padding(.vertical, 4)
     }
@@ -1369,15 +1377,12 @@ private struct HotkeyRow: View {
                 return nil
             }
             let mods = event.modifierFlags.intersection([.command, .shift, .option, .control])
-            // Require at least one modifier so the global hotkey doesn't conflict with normal typing.
-            guard !mods.isEmpty else {
+            // Refused combos keep recording so the user can try another.
+            if let reason = settings.setBinding(HotkeyBinding(keyCode: event.keyCode, flags: mods.rawValue), for: action) {
                 NSSound.beep()
+                rejection = reason
                 return nil
             }
-            settings.setBinding(
-                HotkeyBinding(keyCode: event.keyCode, flags: mods.rawValue),
-                for: action
-            )
             stopRecording()
             return nil
         }
@@ -1388,6 +1393,7 @@ private struct HotkeyRow: View {
             NSEvent.removeMonitor(monitor)
         }
         monitor = nil
+        rejection = nil
         isRecording = false
         HotkeyManager.shared.paused = false
     }
@@ -1528,9 +1534,12 @@ private struct HistorySection: View {
                         .foregroundStyle(ZapTheme.inkSoft)
                         .padding(.vertical, 6)
                 } else {
-                    ForEach(store.entries.sorted { $0.date > $1.date }) { entry in
-                        row(entry)
-                        Divider().opacity(0.08)
+                    // Up to 500 entries: lazy so only rows near the visible part of the page's ScrollView are built.
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(store.entries.sorted { $0.date > $1.date }) { entry in
+                            row(entry)
+                            Divider().opacity(0.08)
+                        }
                     }
                     HStack {
                         Spacer()

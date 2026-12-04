@@ -3,10 +3,10 @@ import Combine
 import Foundation
 
 /// The configurable Settings hotkeys, registered as consuming `KeyEventTap`
-/// hotkeys: the focused app no longer also acts on the combo (⇧⌘G used to open
-/// Finder's "Go to Folder" too), and the session tap sees keys typed in Zap's own
-/// windows. Whenever the user changes a binding the hotkeys are re-registered,
-/// so changes take effect immediately.
+/// hotkeys: the focused app does not also act on the combo, so the defaults use
+/// ⌃⌥⌘, which apps essentially never reserve. The session tap also sees keys typed
+/// in Zap's own windows. Whenever the user changes a binding the hotkeys are
+/// re-registered, so changes take effect immediately.
 final class HotkeyManager {
     static let shared = HotkeyManager()
 

@@ -1,34 +1,37 @@
 import XCTest
 @testable import Zap
 
+/// Hard-coded multi-display layout (Cocoa frames, bottom-left origin) so the
+/// expectations don't depend on the test Mac's real displays.
 final class Fix28AxFrameTests: XCTestCase {
+    let primaryHeight: CGFloat = 982
+    let primary = CGRect(x: 0, y: 0, width: 1512, height: 982)
+    let right = CGRect(x: 1512, y: 0, width: 1920, height: 1080)    // bottom-aligned, taller than primary
+    let above = CGRect(x: -204, y: 982, width: 1920, height: 1080)  // centred over primary
 
-    func testAxFrameMatchesOldFormulaOnEveryScreen() {
-        for screen in NSScreen.screens {
-            let f = screen.frame
-            let old = CGRect(x: f.minX, y: ScreenCoordinates.primaryHeight - f.maxY, width: f.width, height: f.height)
-            XCTAssertEqual(ScreenCoordinates.axFrame(of: screen), old)
-        }
+    func testAxRectForPrimaryRightAndAboveDisplays() {
+        XCTAssertEqual(ScreenCoordinates.axRect(primary, primaryHeight: primaryHeight),
+                       CGRect(x: 0, y: 0, width: 1512, height: 982))
+        XCTAssertEqual(ScreenCoordinates.axRect(right, primaryHeight: primaryHeight),
+                       CGRect(x: 1512, y: -98, width: 1920, height: 1080))
+        XCTAssertEqual(ScreenCoordinates.axRect(above, primaryHeight: primaryHeight),
+                       CGRect(x: -204, y: -1080, width: 1920, height: 1080))
     }
 
-    func testBboxToAXIsCentreOfBboxToAXRect() throws {
-        let screen = try XCTUnwrap(NSScreen.screens.first, "needs a display")
+    func testBboxMapsIntoSecondaryDisplayCrop() throws {
+        // The screen argument is ignored when a crop is given, but the API needs one.
+        guard let anyScreen = NSScreen.screens.first else { throw XCTSkip("needs a display") }
         let vf = VisionFallback()
-        let boxes: [[Double]] = [[0, 0, 1000, 1000], [100, 200, 300, 450], [999, 0, 1000, 1], [250, 600, 260, 640]]
-        for crop in [nil, CGRect(x: 40, y: 80, width: 900, height: 500)] as [CGRect?] {
-            for box in boxes {
-                let r = vf.bboxToAXRect(box, screen: screen, crop: crop)
-                let p = try XCTUnwrap(vf.bboxToAX(box, screen: screen, crop: crop))
-                XCTAssertEqual(p, CGPoint(x: r.midX, y: r.midY))
-                if crop == nil {
-                    // Same point the old Cocoa-flip path produced.
-                    let f = screen.frame
-                    let cx = (box[0] + box[2]) / 2000, cy = (box[1] + box[3]) / 2000
-                    XCTAssertEqual(p.x, f.minX + CGFloat(cx) * f.width, accuracy: 1e-9)
-                    XCTAssertEqual(p.y, ScreenCoordinates.primaryHeight - (f.maxY - CGFloat(cy) * f.height), accuracy: 1e-9)
-                }
-            }
-        }
-        XCTAssertNil(vf.bboxToAX([500, 500, 400, 600], screen: screen))
+        let crop = ScreenCoordinates.axRect(right, primaryHeight: primaryHeight)
+
+        XCTAssertEqual(vf.bboxToAXRect([0, 0, 1000, 1000], screen: anyScreen, crop: crop),
+                       CGRect(x: 1512, y: -98, width: 1920, height: 1080))
+        XCTAssertEqual(vf.bboxToAX([0, 0, 1000, 1000], screen: anyScreen, crop: crop), CGPoint(x: 2472, y: 442))
+
+        XCTAssertEqual(vf.bboxToAXRect([250, 500, 750, 750], screen: anyScreen, crop: crop),
+                       CGRect(x: 1992, y: 442, width: 960, height: 270))
+        XCTAssertEqual(vf.bboxToAX([250, 500, 750, 750], screen: anyScreen, crop: crop), CGPoint(x: 2472, y: 577))
+
+        XCTAssertNil(vf.bboxToAX([500, 500, 400, 600], screen: anyScreen, crop: crop))
     }
 }

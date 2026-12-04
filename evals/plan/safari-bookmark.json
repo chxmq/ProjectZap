@@ -1,7 +1,8 @@
 {
   "app": "Safari",
   "expect": [
-    "bookmark"
+    "add bookmark",
+    "add"
   ],
   "kind": "plan",
   "screenContext": "Frontmost app: Safari\nAppearance: Light mode\nWindows: window \"Wikipedia\" (focused)\nCurrent web page: https://en.wikipedia.org/wiki/Mac\nVisible elements: menu:File, menu:Edit, menu:View, menu:History, menu:Bookmarks, menu:Window, btn:Back, btn:Forward, field:Smart Search, btn:Share, btn:New Tab, link:Main page\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",

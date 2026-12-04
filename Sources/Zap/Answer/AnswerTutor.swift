@@ -71,8 +71,6 @@ struct AnswerTutor {
     }
 
     /// How much help an answer gave; stored on the history entry.
-    enum Rung: Int { case solution = 3 }
-
     func reply(to message: String, diagnosis: ScreenAnswer, thread: [Turn], snapshot: ScreenSnapshot) async throws -> FollowUpReply {
         let prompt = Self.replyPrompt(message, diagnosis: diagnosis, thread: thread, items: snapshot.items)
         let schema: [String: Any] = [

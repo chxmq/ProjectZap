@@ -70,6 +70,8 @@ struct ModelRoute: Sendable {
     let apiKey: String
     let ollamaBaseURL: String
     let customBaseURL: String
+    /// DebugLogger.runID, read here on the main actor: generate logs off it, where the static would race.
+    var runID = ""
 
     func endpoint(model: String) -> URL? {
         switch provider {
@@ -110,7 +112,8 @@ enum ModelClient {
         let provider = settings.llmBackend
         let key = AppSettings.normalizeSingleLineSecret(settings.snapshot().apiKey(for: provider) ?? "")
         return ModelRoute(provider: provider, chosenModel: settings.llmModel, apiKey: key,
-                          ollamaBaseURL: settings.ollamaBaseURL, customBaseURL: settings.customLocalBaseURL)
+                          ollamaBaseURL: settings.ollamaBaseURL, customBaseURL: settings.customLocalBaseURL,
+                          runID: DebugLogger.runID)
     }
 
     /// Calls the running guide may still make; nil means no cap (answer mode, outside a guide).
@@ -190,17 +193,19 @@ enum ModelClient {
                     guard (200..<300).contains(status) else {
                         lastError = ZapError(LLMErrorParsing.friendlyMessage(from: data, status: status, provider: provider))
                         DebugLogger.log("MODEL", "\(job) \(provider.rawValue)/\(model) failed \(status): \(String(decoding: data.prefix(300), as: UTF8.self))")
-                        if status == 401 || status == 403 { throw lastError }
+                        if ModelRequest.isBadKey(status: status, body: data) { throw lastError }
                         break
                     }
+                    // Any 2xx is billed, even an empty, thinking-only or refused reply: count it before parsing.
+                    let ms = Int(Date().timeIntervalSince(started) * 1000)
+                    let used = ModelRequest.usage(from: data, provider: provider) ?? (0, 0)
+                    DebugLogger.event("usage", ["job": "\(job)", "provider": provider.rawValue, "model": model,
+                                                "in": used.input, "out": used.output, "ms": ms,
+                                                "images": request.images.count, "run": route.runID,
+                                                "onDevice": route.onDevice])
+                    await MainActor.run { lastUsage = (used.input, used.output, ms, model) }
                     if let text = ModelRequest.replyText(from: data, provider: provider) {
                         DebugLogger.log("MODEL", "\(job) answered by \(provider.rawValue)/\(model)")
-                        let ms = Int(Date().timeIntervalSince(started) * 1000)
-                        let used = ModelRequest.usage(from: data, provider: provider) ?? (0, 0)
-                        DebugLogger.event("usage", ["job": "\(job)", "provider": provider.rawValue, "model": model,
-                                                    "in": used.input, "out": used.output, "ms": ms,
-                                                    "images": request.images.count])
-                        await MainActor.run { lastUsage = (used.input, used.output, ms, model) }
                         return text
                     }
                     if ModelRequest.refused(data) { throw ZapError("\(provider.displayName) declined to answer this one.") }

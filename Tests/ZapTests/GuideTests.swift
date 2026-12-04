@@ -2,6 +2,8 @@ import XCTest
 @testable import Zap
 
 final class GuideTests: XCTestCase {
+    static let suiteName = "zap.guide.tests.\(UUID())"
+
     func testGuidanceBacksOffAsATaskIsLearned() {
         XCTAssertEqual((0...6).map { LearnerProgress.fade(afterCompletions: $0, enabled: true) },
                        [.full, .full, .short, .short, .tryFirst, .tryFirst, .tryFirst])
@@ -9,7 +11,8 @@ final class GuideTests: XCTestCase {
     }
 
     func testCompletionsAreCountedPerTaskIgnoringCaseAndSpacing() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "zap.guide.tests.\(UUID())"))
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: Self.suiteName))
+        defer { defaults.removePersistentDomain(forName: Self.suiteName) }
         LearnerProgress.recordCompletion(of: "Make a  new Folder", defaults: defaults)
         LearnerProgress.recordCompletion(of: "make a new folder", defaults: defaults)
         XCTAssertEqual(LearnerProgress.completions(of: "MAKE A NEW FOLDER", defaults: defaults), 2)
@@ -181,13 +184,13 @@ final class GuideTests: XCTestCase {
         let task = "How do I send a photo to Sai on WhatsApp?"
         let answer = HistoryEntry(app: "WhatsApp", topic: "Sending photos", question: task, nudge: "Use the + button")
         store.upsert(answer)
-        store.recordGuide(task: task, app: "WhatsApp", steps: ["Click Sai's chat", "Click +"], from: answer.id, tested: false, helped: true)
+        store.recordGuide(task: task, app: "WhatsApp", steps: ["Click Sai's chat", "Click +"], from: answer.id)
         XCTAssertEqual(store.entries.map(\.id), [answer.id])
         XCTAssertEqual(store.entries.first?.steps?.count, 2)
 
         let again = HistoryEntry(app: "WhatsApp", topic: "Sending photos", question: "send a photo to sai", nudge: "n")
         store.upsert(again)
-        store.recordGuide(task: task.lowercased(), app: "WhatsApp", steps: ["Click Sai's chat"], from: again.id, tested: false, helped: true)
+        store.recordGuide(task: task.lowercased(), app: "WhatsApp", steps: ["Click Sai's chat"], from: again.id)
         XCTAssertEqual(store.entries.map(\.id), [answer.id], "a repeat updates the task's entry and folds in its answer")
 
         var walked = HistoryEntry(app: "Finder", topic: "t", question: "Empty the bin", nudge: "n")
@@ -209,18 +212,18 @@ final class GuideTests: XCTestCase {
         store.upsert(HistoryEntry(app: "Finder", topic: "t", question: "what is this?", nudge: "n"))
 
         store.recordGuide(task: "Make a new folder", app: "Finder", steps: ["Click File"], from: nil,
-                          tested: false, helped: true, finished: false)
+                          finished: false)
         let started = store.entries.first { $0.question == "Make a new folder" }
         XCTAssertNotNil(started, "a stopped guide is still in History")
         XCTAssertEqual(started?.solved, false)
 
         store.recordGuide(task: "Make a new folder", app: "Finder", steps: ["Click File", "Click New Folder"], from: nil,
-                          tested: false, helped: true, finished: true)
+                          finished: true)
         XCTAssertEqual(store.entries.filter { $0.question == "Make a new folder" }.count, 1)
         XCTAssertEqual(store.entries.first { $0.question == "Make a new folder" }?.solved, true)
 
         store.recordGuide(task: "get a gemini api key", app: "Chrome", steps: ["Open AI Studio"], from: nil,
-                          tested: false, helped: true, finished: false)
+                          finished: false)
         let newest = store.entries.max { $0.date < $1.date }
         XCTAssertEqual(newest?.id, old.id, "running an old task again brings it to the top")
     }

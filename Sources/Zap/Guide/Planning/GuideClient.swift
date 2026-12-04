@@ -16,12 +16,13 @@ final class GuideClient {
     // MARK: - Plan
 
     /// The last plan request's task and screen context, kept for an eval plan fixture.
-    private(set) var lastPlanContext: (task: String, screenContext: String)?
+    /// Main-actor: generatePlan runs off it while GuidanceEngine reads this on it.
+    @MainActor private(set) var lastPlanContext: (task: String, screenContext: String)?
 
     /// `useMemory: false` always asks the model (the eval scores the model, not this Mac's memory).
     func generatePlan(task: String, screenContext: String = "", sessionContext: String = "",
                       useMemory: Bool = true) async throws -> GuidePlan {
-        lastPlanContext = (task, screenContext)
+        await MainActor.run { lastPlanContext = (task, screenContext) }
         // A follow-up ("now make it bold") needs the live session, so it never comes from memory.
         let followUp = !sessionContext.isEmpty &&
             task.range(of: #"\b(this|that|these|those|it|its|again|also|now|same|previous|earlier)\b"#,

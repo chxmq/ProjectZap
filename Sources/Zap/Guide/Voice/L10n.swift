@@ -26,7 +26,7 @@ enum L10n {
     private static let en: [String: String] = [
         "step_of": "Step %d of %d",
         "click_highlight": " — click the highlighted spot to continue",
-        "risky_caution": "Careful: this may not be undoable. Double-check before you click.",
+        "risky_caution": "Careful: this may not be undoable. Double-check before you do it.",
         "finding": "Finding it on screen...",
         "manual_fallback": "I couldn't find it. Do it yourself, then press Next.",
         "spoken_done": "All done! You've completed the task.",
@@ -39,7 +39,7 @@ enum L10n {
     private static let hi: [String: String] = [
         "step_of": "चरण %d / %d",
         "click_highlight": " — आगे बढ़ने के लिए हाइलाइट की गई जगह पर क्लिक करें",
-        "risky_caution": "सावधान: यह शायद वापस न हो सके। क्लिक करने से पहले दोबारा जाँच लें।",
+        "risky_caution": "सावधान: यह शायद वापस न हो सके। ऐसा करने से पहले दोबारा जाँच लें।",
         "finding": "स्क्रीन पर ढूँढ रहा हूँ...",
         "manual_fallback": "मुझे यह नहीं मिला। आप खुद कर लें, फिर 'आगे' दबाएँ।",
         "spoken_done": "बहुत बढ़िया! आपने काम पूरा कर लिया।",
@@ -52,7 +52,7 @@ enum L10n {
     private static let pa: [String: String] = [
         "step_of": "ਕਦਮ %d / %d",
         "click_highlight": " — ਅੱਗੇ ਵਧਣ ਲਈ ਹਾਈਲਾਈਟ ਕੀਤੀ ਥਾਂ 'ਤੇ ਕਲਿੱਕ ਕਰੋ",
-        "risky_caution": "ਸਾਵਧਾਨ: ਇਹ ਸ਼ਾਇਦ ਵਾਪਸ ਨਾ ਹੋ ਸਕੇ। ਕਲਿੱਕ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਦੁਬਾਰਾ ਜਾਂਚ ਲਓ।",
+        "risky_caution": "ਸਾਵਧਾਨ: ਇਹ ਸ਼ਾਇਦ ਵਾਪਸ ਨਾ ਹੋ ਸਕੇ। ਅਜਿਹਾ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਦੁਬਾਰਾ ਜਾਂਚ ਲਓ।",
         "finding": "ਸਕ੍ਰੀਨ 'ਤੇ ਲੱਭ ਰਿਹਾ ਹਾਂ...",
         "manual_fallback": "ਮੈਨੂੰ ਇਹ ਨਹੀਂ ਮਿਲਿਆ। ਤੁਸੀਂ ਆਪ ਕਰ ਲਵੋ, ਫਿਰ 'ਅੱਗੇ' ਦਬਾਓ।",
         "spoken_done": "ਬਹੁਤ ਵਧੀਆ! ਤੁਸੀਂ ਕੰਮ ਪੂਰਾ ਕਰ ਲਿਆ।",

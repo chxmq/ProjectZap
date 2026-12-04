@@ -224,12 +224,6 @@ final class ModelClientTests: XCTestCase {
             .contains("free-tier quota"), true)
     }
 
-    func testKeyPrefixesCatchACutOffPaste() {
-        XCTAssertFalse("k-ant-usr-abc".hasPrefix(LLMBackend.anthropic.keyPrefix!))
-        XCTAssertTrue("sk-ant-api03-abc".hasPrefix(LLMBackend.anthropic.keyPrefix!))
-        XCTAssertNil(LLMBackend.ollama.keyPrefix)
-    }
-
     func testEndpointsForEveryProvider() {
         func route(_ p: LLMBackend) -> ModelRoute {
             ModelRoute(provider: p, chosenModel: "", apiKey: "k", ollamaBaseURL: "http://localhost:11434/", customBaseURL: "http://localhost:8080/v1")

@@ -194,9 +194,16 @@ struct ModelRequest {
         ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["stop_reason"] as? String == "refusal"
     }
 
+    /// The key was refused. Gemini reports a bad key as a 400, so the body is checked too.
+    static func isBadKey(status: Int, body: Data) -> Bool {
+        if status == 401 || status == 403 { return true }
+        let text = String(decoding: body, as: UTF8.self).lowercased()
+        return ["api_key_invalid", "api key not valid", "invalid_api_key"].contains { text.contains($0) }
+    }
+
     /// A 400 that names one of the optional fields: the model or server is older and does not know it.
     static func rejectsOptionalField(status: Int, body: Data) -> Bool {
-        guard status == 400 || status == 422 else { return false }
+        guard status == 400 || status == 422, !isBadKey(status: status, body: body) else { return false }
         let text = String(decoding: body, as: UTF8.self).lowercased()
         return ["thinking", "media_resolution", "mediaresolution", "unknown name", "output_config", "effort",
                 "fallbacks", "response_format", "json_schema", "reasoning_effort", "detail", "unsupported parameter",

@@ -3,7 +3,8 @@ import AppKit
 /// Opt-in eval fixtures from real use: `defaults write com.zap.app zap.eval.harvest -bool YES`.
 /// A ground fixture is a step's screenshot plus where the target really was: the AX box of a
 /// target the learner clicked, or the spot the learner clicked when Zap pointed wrong. A plan
-/// fixture is a finished task with the labels its steps used. Stays on this Mac; EvalTests reads it.
+/// fixture is a finished task with the labels its steps used. Saved on this Mac only; an eval run
+/// that names this folder in ZAP_EVAL_FIXTURES sends its screenshots to the chosen provider.
 enum EvalHarvest {
     static var isOn: Bool { UserDefaults.standard.bool(forKey: "zap.eval.harvest") }
 
@@ -22,6 +23,10 @@ enum EvalHarvest {
 
         var json = pixelGeometry(screen: screen, axTop: ScreenCoordinates.axFrame(of: capture.screen).minY,
                                  savedWidth: size.width, axBox: axBox, axPoint: axPoint)
+        guard targetInImage(json, size: size) else {
+            DebugLogger.log("EVAL", "skipped \(source) fixture: target is off the captured display")
+            return
+        }
         json.merge(["kind": "ground", "label": label, "instruction": instruction, "description": description,
                     "targetType": targetType, "app": app, "source": source,
                     "imageSize": [Int(size.width), Int(size.height)]]) { $1 }
@@ -41,6 +46,15 @@ enum EvalHarvest {
         if let b = axBox { json["box"] = px(b.origin) + px(CGPoint(x: b.maxX, y: b.maxY)) }
         if let p = axPoint { json["point"] = px(p) }
         return json
+    }
+
+    /// The target's centre (the box's, else the point, as the eval scores it) lies in the saved image.
+    /// A click on another display lands outside it, where no model can point.
+    static func targetInImage(_ json: [String: Any], size: CGSize) -> Bool {
+        let centre = (json["box"] as? [Int]).map { [Double($0[0] + $0[2]) / 2, Double($0[1] + $0[3]) / 2] }
+            ?? (json["point"] as? [Int])?.map(Double.init)
+        guard let c = centre else { return false }
+        return CGRect(origin: .zero, size: size).contains(CGPoint(x: c[0], y: c[1]))
     }
 
     static func savePlan(task: String, app: String, screenContext: String, expect: [String]) {

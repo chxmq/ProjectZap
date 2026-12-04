@@ -293,14 +293,18 @@ final class KeyEventTap: @unchecked Sendable {
     /// The current step's own key observer wins: a "press Escape" step's Esc must
     /// not stop the guide, and describe mode's ⌃⌥⌘N means "found it", not a paid
     /// re-detect. Observers and hotkeys fire on the initial press only; a hotkey
-    /// combo is always consumed (incl. auto-repeats) so it never leaks to the app,
-    /// while observe-only combos still reach the OS / focused app.
+    /// combo is consumed (incl. auto-repeats) so it never leaks to the app, while
+    /// observe-only combos still reach the OS / focused app. With an observer, only
+    /// a ⌃⌥⌘ hotkey is consumed: a "press ⇧⌘G" step must still reach Finder even
+    /// if the user bound ⇧⌘G to a Zap hotkey.
     static func route(keyCode: CGKeyCode, mods: UInt64, isRepeat: Bool,
                       observerMatches: Bool, hotkeyMatches: Bool, heldKey: CGKeyCode? = nil) -> KeyRoute {
         // A held push-to-talk key's auto-repeats outlive its modifiers (users lift ⌃⌥⌘
         // before V); swallow them or "vvvv" lands in the focused app.
         if isRepeat && keyCode == heldKey { return KeyRoute(consume: true) }
-        if observerMatches { return KeyRoute(runObservers: !isRepeat, consume: hotkeyMatches) }
+        if observerMatches {
+            return KeyRoute(runObservers: !isRepeat, consume: hotkeyMatches && mods == cmdOptCtrl.rawValue)
+        }
         return KeyRoute(tryEscStop: keyCode == 53 && mods == 0,
                         runHotkey: hotkeyMatches && !isRepeat, consume: hotkeyMatches)
     }

@@ -62,8 +62,10 @@ enum PlanParser {
         let controlKind = ((dict["controlKind"] as? String) ?? "").lowercased()
         let anchorText = (dict["anchorText"] as? String) ?? ""
         let anchorPosition = ((dict["anchorPosition"] as? String) ?? "").lowercased()
-        let autoAdvanceSeconds = (dict["autoAdvanceSeconds"] as? Double)
+        let rawAutoAdvance = (dict["autoAdvanceSeconds"] as? Double)
             ?? (dict["autoAdvanceSeconds"] as? NSNumber)?.doubleValue ?? 0
+        // Model-controlled: a huge value would trap the engine's UInt64 nanosecond conversion.
+        let autoAdvanceSeconds = rawAutoAdvance.isNaN ? 0 : min(max(rawAutoAdvance, 0), 600)
         let silent = (dict["silent"] as? Bool) ?? false
         // Screen-reader name (aria-label / AXDescription) the planner provides for
         // icon targets, so the resolver can deep-search the AX tree for it directly.

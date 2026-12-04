@@ -16,8 +16,9 @@ final class ScreenCapturer {
 
     /// Captures the display the user is working on (the target app's window, else the
     /// one under the cursor), excluding Zap's own windows so the overlay/dot never appears
-    /// in the screenshot.
-    func captureActiveScreen() async -> Capture? {
+    /// in the screenshot. `scale` (pixels per point) defaults to the screen's backing scale; pixel-hash
+    /// checks pass 0.25 since a 16x16 hash doesn't need a full Retina frame.
+    func captureActiveScreen(scale: CGFloat? = nil) async -> Capture? {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(
                 false,
@@ -45,7 +46,7 @@ final class ScreenCapturer {
             )
 
             let config = SCStreamConfiguration()
-            let scale = screen.backingScaleFactor
+            let scale = scale ?? screen.backingScaleFactor
             config.width = Int(CGFloat(display.width) * scale)
             config.height = Int(CGFloat(display.height) * scale)
             config.showsCursor = false
@@ -59,7 +60,7 @@ final class ScreenCapturer {
             let nsScreen = NSScreen.screens.first { $0.displayID == display.displayID } ?? screen
             return Capture(image: cgImage, screen: nsScreen)
         } catch {
-            print("[ScreenCapturer] capture failed: \(error)")
+            DebugLogger.log("CAPTURE", "capture failed: \(error)")
             return nil
         }
     }
@@ -100,7 +101,7 @@ extension ScreenCapturer {
         let deadline = Date().addingTimeInterval(maxWait - minWait)
         var previous: [UInt8]?
         while Date() < deadline {
-            guard let capture = await captureActiveScreen(),
+            guard let capture = await captureActiveScreen(scale: 0.25),
                   let hash = Self.tinyHash(capture.image) else { break }
             if let prev = previous, Self.framesMatch(prev, hash) {
                 DebugLogger.log("SETTLE", "screen stable — continuing")

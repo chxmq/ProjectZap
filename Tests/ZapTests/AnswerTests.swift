@@ -22,18 +22,6 @@ final class AnswerTests: XCTestCase {
         XCTAssertEqual(items.map(\.id), [1, 2])
     }
 
-    func testReviewSpacingGrowsAndResets() {
-        var doubt = HistoryEntry(app: "a", topic: "t", question: "q", nudge: "n")
-        let now = Date(timeIntervalSince1970: 0)
-        doubt.review(correct: true, now: now)
-        XCTAssertEqual(doubt.due.timeIntervalSince1970, 3 * 86_400)
-        doubt.review(correct: true, now: now)
-        doubt.review(correct: true, now: now)
-        XCTAssertEqual(doubt.due.timeIntervalSince1970, 7 * 86_400)
-        doubt.review(correct: false, now: now)
-        XCTAssertEqual(doubt.due.timeIntervalSince1970, 86_400)
-    }
-
     func testAnswerDecodesFromFencedReply() throws {
         let text = "```json\n{\"item_ids\":[3],\"confidence\":0.9,\"topic\":\"t\",\"question\":\"q\",\"nudge\":\"n\"}\n```"
         XCTAssertEqual(try AnswerTutor.decode(ScreenAnswer.self, from: text).item_ids, [3])
