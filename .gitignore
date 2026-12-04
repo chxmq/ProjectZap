@@ -5,7 +5,6 @@
 build/
 .build/
 .swiftpm/
-Package.resolved
 *.log
 *.dmg
 Sources/Zap/Resources/Zap.icns
