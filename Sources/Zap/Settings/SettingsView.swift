@@ -398,7 +398,7 @@ private struct APIKeyConfigView: View {
     private var placeholder: String {
         switch settings.llmBackend {
         case .anthropic: "sk-ant-…"
-        case .gemini: "AIza…"
+        case .gemini: "AIza… or AQ.…"
         case .groq: "gsk_…"
         default: "sk-…"
         }
@@ -417,9 +417,9 @@ private struct APIKeyConfigView: View {
         apiKeyStatus = settings.apiKey == nil
             ? "No API key saved for \(settings.llmBackend.displayName)"
             : "API key saved in \(KeychainHelper.storeName) for \(settings.llmBackend.displayName)"
-        if let saved = settings.apiKey, settings.llmBackend.keyMismatch(saved), let prefix = settings.llmBackend.keyPrefix {
+        if let saved = settings.apiKey, settings.llmBackend.keyMismatch(saved) {
             apiKeyStatusIsError = true
-            apiKeyStatus = "\(settings.llmBackend.displayName) keys start with “\(prefix)”, but the saved one starts with “\(saved.prefix(3))…”. Paste the whole key again."
+            apiKeyStatus = "\(settings.llmBackend.displayName) keys start with \(settings.llmBackend.keyPrefixText), but the saved one starts with “\(saved.prefix(3))…”. Paste the whole key again."
         }
     }
 
@@ -432,9 +432,9 @@ private struct APIKeyConfigView: View {
                 ? "No API key saved for \(settings.llmBackend.displayName)"
                 : "Saved in \(KeychainHelper.storeName) for \(settings.llmBackend.displayName)"
             // Saved anyway, in case a provider changes its format; but a cut-off paste is the usual cause of "key rejected".
-            if settings.llmBackend.keyMismatch(trimmed), let prefix = settings.llmBackend.keyPrefix {
+            if settings.llmBackend.keyMismatch(trimmed) {
                 apiKeyStatusIsError = true
-                apiKeyStatus = "Saved, but \(settings.llmBackend.displayName) keys start with “\(prefix)” and this one starts with “\(trimmed.prefix(3))…”. Check you copied all of it."
+                apiKeyStatus = "Saved, but \(settings.llmBackend.displayName) keys start with \(settings.llmBackend.keyPrefixText) and this one starts with “\(trimmed.prefix(3))…”. Check you copied all of it."
             }
         } catch let error as NSError {
             apiKeyStatusIsError = true

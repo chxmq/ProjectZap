@@ -72,6 +72,8 @@ final class KeysProdTests: XCTestCase {
         XCTAssertFalse(LLMBackend.openAI.keyMismatch("sk-proj-abc"))
         XCTAssertFalse(LLMBackend.groq.keyMismatch("gsk_abc"))
         XCTAssertFalse(LLMBackend.gemini.keyMismatch("AIzaSyabc"))
+        XCTAssertFalse(LLMBackend.gemini.keyMismatch("AQ.Ab8RNabc"))   // newer Google key format
+        XCTAssertTrue(LLMBackend.gemini.keyMismatch("Q.Ab8RNabc"))
     }
 
     func testEmptyKeyAndPrefixlessProvidersNeverMismatch() {

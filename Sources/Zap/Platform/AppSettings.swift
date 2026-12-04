@@ -62,20 +62,22 @@ enum LLMBackend: String, CaseIterable, Identifiable {
     }
 
     /// How this provider's API keys begin, to catch a paste that lost its first characters.
-    var keyPrefix: String? {
+    var keyPrefixes: [String] {
         switch self {
-        case .anthropic: "sk-ant-"
-        case .openAI: "sk-"
-        case .groq: "gsk_"
-        case .gemini: "AIza"
-        case .ollama, .customLocal: nil
+        case .anthropic: ["sk-ant-"]
+        case .openAI: ["sk-"]
+        case .groq: ["gsk_"]
+        case .gemini: ["AIza", "AQ."]   // AQ.: the newer Google key format, issued alongside AIza keys
+        case .ollama, .customLocal: []
         }
     }
 
-    /// True when a non-empty key lacks this provider's `keyPrefix`; Settings warns but still saves it.
+    /// The accepted beginnings, for messages: “AIza” or “AQ.”.
+    var keyPrefixText: String { keyPrefixes.map { "“\($0)”" }.joined(separator: " or ") }
+
+    /// True when a non-empty key starts with none of `keyPrefixes`; Settings warns but still saves it.
     func keyMismatch(_ key: String) -> Bool {
-        guard let keyPrefix, !key.isEmpty else { return false }
-        return !key.hasPrefix(keyPrefix)
+        !keyPrefixes.isEmpty && !key.isEmpty && !keyPrefixes.contains { key.hasPrefix($0) }
     }
 
     /// Defaults earlier builds saved that no longer serve requests; a saved one means "use the current default".
