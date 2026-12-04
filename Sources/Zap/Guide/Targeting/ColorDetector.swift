@@ -33,9 +33,12 @@ final class ColorDetector {
     /// Returns the colour name mentioned in `text`, or nil.
     static func colorMentioned(in text: String) -> String? {
         let t = text.lowercased()
-        // Longest/most specific first isn't needed — names are distinct words.
-        for name in colors.keys where t.contains(name) { return name }
-        return nil
+        // Whole words only ("Bluetooth" is not blue, "Starred" is not red), and
+        // the earliest one wins: two distinct whole words never start at the same
+        // index, so the answer is stable despite Dictionary order.
+        return colors.keys
+            .compactMap { name in t.range(of: "\\b\(name)\\b", options: .regularExpression).map { (name, $0.lowerBound) } }
+            .min { $0.1 < $1.1 }?.0
     }
 
     struct Hit {
@@ -75,10 +78,10 @@ final class ColorDetector {
         // keeps a red Dock icon or menu-bar glyph from beating the real
         // in-window control.
         var xMin = 0, xMax = scaleW, yMin = 0, yMax = scaleH
-        let axTopForCrop = ScreenCoordinates.primaryHeight - screen.frame.maxY
+        let screenAX = ScreenCoordinates.axFrame(of: screen)
         let localRect: CGRect? = {
             if let w = within {
-                return CGRect(x: w.minX - screen.frame.minX, y: w.minY - axTopForCrop,
+                return CGRect(x: w.minX - screenAX.minX, y: w.minY - screenAX.minY,
                               width: w.width, height: w.height)
             }
             return ScreenRegionHelper.localRect(for: region, on: screen)
@@ -155,7 +158,7 @@ final class ColorDetector {
         // this is what keeps the coords correct on a 2x display.
         let kx = screen.frame.width / CGFloat(scaleW)
         let ky = screen.frame.height / CGFloat(scaleH)
-        let axTop = ScreenCoordinates.primaryHeight - screen.frame.maxY
+        let axTop = screenAX.minY
         let cxDown = CGFloat(best.sx) / CGFloat(best.count)
         let cyDown = CGFloat(best.sy) / CGFloat(best.count)
         let point = CGPoint(x: screen.frame.minX + cxDown * kx, y: axTop + cyDown * ky)

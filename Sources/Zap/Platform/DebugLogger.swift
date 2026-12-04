@@ -23,9 +23,13 @@ final class DebugLogger {
     /// read the trace DIRECTLY (no `log show`, no pasting a report). Truncated
     /// once per launch so each session's file stays small and relevant.
     /// Path: ~/Library/Logs/Zap/agent-debug.log
+    /// Where the trace and events live. A test run gets its own folder: it must never wipe the app's trace.
+    static let logFolder = NSClassFromString("XCTestCase") != nil
+        ? FileManager.default.temporaryDirectory.appendingPathComponent("ZapTestLogs", isDirectory: true)
+        : FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Zap", isDirectory: true)
+
     static let logFileURL: URL = {
-        let dir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/Zap", isDirectory: true)
+        let dir = logFolder
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("agent-debug.log")
         try? "=== Zap debug log — launched \(Date()) ===\n".write(to: url, atomically: false, encoding: .utf8)
@@ -39,8 +43,8 @@ final class DebugLogger {
     }()
 
     static func log(_ tag: String, _ message: String) {
-        // .public so the dynamic values aren't redacted to <private>.
-        logger.log("[\(tag, privacy: .public)] \(message, privacy: .public)")
+        // Message is .private: the unified log is readable by any admin and kept in sysdiagnose.
+        logger.log("[\(tag, privacy: .public)] \(message, privacy: .private)")
 
         let line = "\(timeFormatter.string(from: Date())) [\(tag)] \(message)"
 
@@ -75,5 +79,34 @@ final class DebugLogger {
     static func logResolution(_ layer: String, found: Bool, point: CGPoint?, label: String?) {
         let p = point.map { String(format: "(%.1f, %.1f)", $0.x, $0.y) } ?? "nil"
         log("RESOLVE", "layer=\(layer) found=\(found) point=\(p) label=\(label ?? "-")")
+        if found { lastHitLayer = layer }
+    }
+
+    // MARK: - Events (cost and accuracy reports)
+
+    /// One JSON object per line, kept across launches: model usage, step and task outcomes.
+    /// Never screen text. Read by scripts/zap_report.py; the eval points it at its own file.
+    static var eventsURL = logFolder.appendingPathComponent("events.jsonl")
+    /// Groups one guide's events; set when a guide starts, cleared when it ends.
+    static var runID = ""
+    /// shortcut: global last-hit layer; upgrade to a Resolution.layer field if resolves ever overlap
+    static var lastHitLayer = ""
+
+    static func event(_ type: String, _ fields: [String: Any]) {
+        var obj = fields
+        obj["type"] = type
+        obj["t"] = Int(Date().timeIntervalSince1970)
+        if obj["run"] == nil, !runID.isEmpty { obj["run"] = runID }
+        guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]) else { return }
+        fileLock.lock(); defer { fileLock.unlock() }
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: eventsURL.path) {
+            try? fm.createDirectory(at: eventsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            fm.createFile(atPath: eventsURL.path, contents: nil)
+        }
+        guard let h = try? FileHandle(forWritingTo: eventsURL) else { return }
+        h.seekToEndOfFile()
+        h.write(data + Data("\n".utf8))
+        try? h.close()
     }
 }

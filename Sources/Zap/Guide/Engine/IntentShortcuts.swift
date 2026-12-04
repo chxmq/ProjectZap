@@ -22,7 +22,7 @@ enum IntentShortcuts {
         let lower = stripFiller(text.lowercased())
 
         // 1. Explicit URL / domain anywhere in the task.
-        if let url = explicitURL(in: text) {
+        if let url = explicitURL(in: text, lower: lower) {
             return .openURL(url, spoken: "Opening \(url.host ?? "the website").")
         }
 
@@ -61,7 +61,7 @@ enum IntentShortcuts {
             return spoken
         case .webSearch(let query, let engine, let url):
             NSWorkspace.shared.open(url)
-            DebugLogger.log("INTENT", "search '\(query)' on \(engine)")
+            DebugLogger.log("INTENT", "search (\(query.count) chars) on \(engine)")
             return "Searching \(engine == "youtube" ? "YouTube" : "Google") for \(query)."
         case .openApp(let name, let url):
             NSWorkspace.shared.openApplication(at: url, configuration: .init(), completionHandler: nil)
@@ -72,14 +72,18 @@ enum IntentShortcuts {
 
     // MARK: - Matching helpers
 
-    private static func explicitURL(in text: String) -> URL? {
+    private static func explicitURL(in text: String, lower: String) -> URL? {
         // Full URLs.
         if let range = text.range(of: #"https?://\S+"#, options: .regularExpression) {
             return URL(string: String(text[range]))
         }
-        // Bare domains ("go to amazon.in", "open wikipedia.org") — require a
-        // dot + known-ish TLD shape and no spaces.
-        if let range = text.range(of: #"(?i)\b[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|org|net|in|io|co|gov|edu|app|dev|ai)(/\S*)?\b"#,
+        // Bare domains ("go to amazon.in", "open wikipedia.org") only when the
+        // request is to open one, or the token says www. It must be a whole
+        // word, so emails (raj@gmail.com), paths and file names ("move Zap.app
+        // to Applications", "report.ai.zip") stay with the planner.
+        let opens = lower.range(of: #"^(?:open|go to|goto|visit|browse)\b"#, options: .regularExpression) != nil
+        let www = opens ? "" : #"www\."#
+        if let range = text.range(of: #"(?i)(?<!\S)"# + www + #"[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|org|net|in|io|co|gov|edu|app|dev|ai)(/\S*)?(?=[.,!?]*(?:\s|$))"#,
                                   options: .regularExpression) {
             return URL(string: "https://\(text[range])")
         }
@@ -115,7 +119,6 @@ enum IntentShortcuts {
             (#"^(?:search|look up|find)\s+(?:for\s+)?(.+?)\s+on\s+google\b.*$"#, "google"),
             (#"^search\s+youtube\s+for\s+(.+)$"#, "youtube"),
             (#"^search\s+(?:google|the web)\s+for\s+(.+)$"#, "google"),
-            (#"^(?:search|look up|find)\s+(?:for\s+)?(.+)$"#, "google"),   // bare "search X"
             (#"^youtube\s+(.+)$"#, "youtube"),
             (#"^google\s+(?:for\s+)?(.+)$"#, "google"),
         ]

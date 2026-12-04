@@ -1,0 +1,11 @@
+{
+  "app": "System Settings",
+  "expect": [
+    "appearance",
+    "dark"
+  ],
+  "kind": "plan",
+  "screenContext": "Frontmost app: System Settings\nAppearance: Light mode\nWindows: window \"Wi-Fi\" (focused)\nVisible elements: field:Search, row:Wi-Fi, row:Bluetooth, row:Network, row:General, row:Appearance, row:Accessibility, row:Control Centre, row:Desktop & Dock, row:Displays, row:Wallpaper, row:Notifications, row:Sound\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Turn on dark mode"
+}

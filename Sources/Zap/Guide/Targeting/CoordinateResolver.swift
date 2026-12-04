@@ -112,6 +112,9 @@ final class CoordinateResolver {
         // this is why the slider box landed on the row behind the modal. web and
         // modal are mutually exclusive (webContentFrame is nil when a modal is up).
         let axRestrict = webContentFrame ?? dialogFrame
+        // Where the step says to look ("sidebar"): breaks ties between same-named elements,
+        // e.g. Sai's chat in the chat list vs the "Sai RVCE" title in the chat header.
+        let regionPrefer = ScreenRegionHelper.axGlobalRect(for: screenRegion, on: screen)
         if webContentFrame == nil, let df = dialogFrame {
             DebugLogger.log("RESOLVE", "MODAL step — AX + OCR confined to dialog \(Int(df.width))x\(Int(df.height))")
         }
@@ -151,7 +154,7 @@ final class CoordinateResolver {
         // Deep AX for the exact name lands on the real control every time. This is
         // why "the tree wasn't working": it worked, but OCR won before we asked it.
         if !accessibleName.isEmpty,
-           let el = await AXTreeReader.shared.deepFindByName(accessibleName, restrictRect: axRestrict) {
+           let el = await AXTreeReader.shared.deepFindByName(accessibleName, restrictRect: axRestrict, preferRect: regionPrefer) {
             DebugLogger.log("RESOLVE", "ACCESSIBLE_NAME deep-AX hit (first) — '\(accessibleName)' \(el.center)")
             DebugLogger.logResolution("accessible-name-deepAX", found: true, point: el.center, label: accessibleName)
             if !cacheKey.isEmpty {
@@ -329,7 +332,8 @@ final class CoordinateResolver {
         if targetType == .text && isControl && webContentFrame == nil {
             if let hit = await locateByOCR(targetLabel: targetLabel, elementDescription: elementDescription,
                                            instruction: stepInstruction, image: image, screen: screen,
-                                           region: screenRegion, preferRect: effectivePreferRect) {
+                                           region: screenRegion, preferRect: effectivePreferRect,
+                                           restrictRect: axRestrict) {
                 return Resolution(axPoint: hit.point, targetFrame: hit.frame,
                                   alternates: hit.alternates)
             }
@@ -355,7 +359,7 @@ final class CoordinateResolver {
            ["avatar", "profile", "account", "user icon", "your picture", "profile picture"].contains(where: profileHay.contains) {
             for name in ["Avatar", "Account", "Your profile", "Profile", "User menu", "Account settings"]
             where name.lowercased() != accessibleName.lowercased() {
-                if let el = await AXTreeReader.shared.deepFindByName(name, restrictRect: axRestrict) {
+                if let el = await AXTreeReader.shared.deepFindByName(name, restrictRect: axRestrict, preferRect: regionPrefer) {
                     DebugLogger.log("RESOLVE", "PROFILE synonym deep-AX hit — '\(name)' \(el.center)")
                     DebugLogger.logResolution("profile-synonym-deepAX", found: true, point: el.center, label: name)
                     if !cacheKey.isEmpty {
@@ -389,7 +393,7 @@ final class CoordinateResolver {
             // working label here, so do a focused DEEP search for exactly it —
             // free, private, pixel-exact. This is the reliable web-icon path.
             for candidate in Self.labelVariants(cachedLabel) where !candidate.isEmpty {
-                if let el = await AXTreeReader.shared.deepFindByName(candidate, restrictRect: axRestrict) {
+                if let el = await AXTreeReader.shared.deepFindByName(candidate, restrictRect: axRestrict, preferRect: regionPrefer) {
                     DebugLogger.log("RESOLVE", "LABEL_CACHE_HIT via DEEP AX — '\(candidate)' \(el.center)")
                     DebugLogger.logResolution("label-cache-deepAX", found: true, point: el.center, label: candidate)
                     return Resolution(axPoint: el.center,
@@ -555,8 +559,10 @@ final class CoordinateResolver {
             // return nil so the engine describes the target and lets the user
             // click. "Don't point when unsure" > a confident wrong dot.
             let minConfidence = GuideConfig.visionMinConfidence
-            if let point = result.axPoint, let conf = result.confidence, conf < minConfidence {
-                DebugLogger.log("RESOLVE", "L3 Gemini REJECTED: confidence \(String(format: "%.2f", conf)) < \(minConfidence) — region/describe instead of pointing at a guess")
+            // A reply that gives no confidence is treated as unsure, not as sure.
+            if let point = result.axPoint, (result.confidence ?? 0) < minConfidence {
+                let conf = result.confidence ?? 0
+                DebugLogger.log("RESOLVE", "L3 Gemini REJECTED: confidence \(result.confidence == nil ? "missing" : String(format: "%.2f", conf)) < \(minConfidence) — region/describe instead of pointing at a guess")
                 DebugLogger.logResolution("L3-Gemini", found: false, point: point, label: "low-conf \(targetLabel)")
                 // Prefer the region highlight + hint over a bare spoken describe.
                 return approximateFrom(result)
@@ -787,14 +793,25 @@ final class CoordinateResolver {
     /// on what the planner said always wins when both exist on screen).
     static func labelVariants(_ label: String) -> [String] {
         guard !label.isEmpty else { return [] }
-        var out = [label]
-        let lower = label.lowercased()
-        for (a, b) in dialectPairs {
-            if lower.contains(a) {
-                out.append(label.replacingOccurrences(of: a, with: b, options: .caseInsensitive))
-            } else if lower.contains(b) {
-                out.append(label.replacingOccurrences(of: b, with: a, options: .caseInsensitive))
+        // Whole words only (a plural "s" allowed, so "Colors" → "Colours"): a substring
+        // swap made junk like "Combine" → "Comtrashe" and "Dialogue" → "Dialogueue".
+        // Keeps the matched word's leading capital ("Empty Trash" → "Empty Bin").
+        func swapWord(_ from: String, _ to: String) -> String? {
+            let pattern = "\\b\(NSRegularExpression.escapedPattern(for: from))(?=s?\\b)"
+            guard let re = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return nil }
+            let matches = re.matches(in: label, range: NSRange(label.startIndex..., in: label))
+            guard !matches.isEmpty else { return nil }
+            var s = label
+            for m in matches.reversed() {
+                guard let r = Range(m.range, in: s) else { continue }
+                let capital = s[r].first?.isUppercase == true
+                s.replaceSubrange(r, with: capital ? to.prefix(1).uppercased() + to.dropFirst() : to)
             }
+            return s
+        }
+        var out = [label]
+        for (a, b) in dialectPairs {
+            if let swapped = swapWord(a, b) ?? swapWord(b, a) { out.append(swapped) }
         }
         return Array(NSOrderedSet(array: out)) as? [String] ?? out
     }

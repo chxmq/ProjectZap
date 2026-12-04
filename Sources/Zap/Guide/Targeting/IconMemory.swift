@@ -83,7 +83,7 @@ final class IconMemory {
     /// captured image (same conversion the detectors use).
     static func cropBox(around axPoint: CGPoint, in image: CGImage, screen: NSScreen) -> CGImage? {
         guard screen.frame.width > 1, screen.frame.height > 1 else { return nil }
-        let axTop = ScreenCoordinates.primaryHeight - screen.frame.maxY
+        let axTop = ScreenCoordinates.axFrame(of: screen).minY
         let nx = (axPoint.x - screen.frame.minX) / screen.frame.width
         let ny = (axPoint.y - axTop) / screen.frame.height
         let halfW = Double(locBoxPt) / 2 / Double(screen.frame.width)
@@ -92,7 +92,7 @@ final class IconMemory {
     }
 
     private func persistLocations() {
-        if let data = try? JSONEncoder().encode(locations) { try? data.write(to: locFileURL) }
+        if let data = try? JSONEncoder().encode(locations) { try? data.write(to: locFileURL, options: .atomic) }
     }
     private func loadLocations() {
         guard let data = try? Data(contentsOf: locFileURL),

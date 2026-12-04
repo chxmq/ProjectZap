@@ -1,0 +1,20 @@
+{
+  "app": "System Settings",
+  "box": [
+    260,
+    920,
+    660,
+    976
+  ],
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click Wallpaper in the sidebar.",
+  "kind": "ground",
+  "label": "Wallpaper",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

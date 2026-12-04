@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import AppKit
 
 /// Every model call Zap makes, by job. Each provider has a chain per job (best first, then a
 /// faster fallback); a model the learner picks in Settings goes first. Models as of December 2026.
@@ -76,9 +77,23 @@ struct ModelRoute: Sendable {
         case .anthropic: URL(string: "https://api.anthropic.com/v1/messages")
         case .openAI: URL(string: "https://api.openai.com/v1/chat/completions")
         case .groq: URL(string: "https://api.groq.com/openai/v1/chat/completions")
-        case .ollama: URL(string: Self.trimmed(ollamaBaseURL) + "/v1/chat/completions")
+        case .ollama: URL(string: Self.trimmed(ollamaBaseURL) + "/api/chat")
         case .customLocal: URL(string: Self.trimmed(customBaseURL) + "/chat/completions")
         }
+    }
+
+    /// Whether requests stay on this Mac, judged by address: a "local" provider can point at any server.
+    var onDevice: Bool {
+        switch provider {
+        case .gemini, .anthropic, .openAI, .groq: false
+        case .ollama: Self.isOnThisMac(ollamaBaseURL)
+        case .customLocal: Self.isOnThisMac(customBaseURL)
+        }
+    }
+
+    static func isOnThisMac(_ baseURL: String) -> Bool {
+        guard let host = URL(string: trimmed(baseURL))?.host()?.lowercased() else { return false }
+        return ["localhost", "127.0.0.1", "::1"].contains(host)
     }
 
     private static func trimmed(_ url: String) -> String {
@@ -98,6 +113,18 @@ enum ModelClient {
                           ollamaBaseURL: settings.ollamaBaseURL, customBaseURL: settings.customLocalBaseURL)
     }
 
+    /// Calls the running guide may still make; nil means no cap (answer mode, outside a guide).
+    @MainActor static var callBudget: Int?
+    /// Tokens and time of the last answered call, read by the eval right after its call.
+    @MainActor static var lastUsage: (input: Int, output: Int, ms: Int, model: String)?
+
+    @MainActor private static func spendCall() -> Bool {
+        guard let left = callBudget else { return true }
+        guard left > 0 else { return false }
+        callBudget = left - 1
+        return true
+    }
+
     /// Runs the job's model chain on the chosen provider until one answers. A bad key stops at
     /// once; a model that is missing, overloaded or refuses a newer field hands over.
     static func generate(_ request: ModelRequest, job: ModelJob, session: URLSession = .shared) async throws -> String {
@@ -105,6 +132,16 @@ enum ModelClient {
         let provider = route.provider
         if provider.needsAPIKey, route.apiKey.isEmpty {
             throw ZapError("Add your \(provider.displayName) API key in Settings → AI Provider.")
+        }
+        let frontID = await MainActor.run {
+            [TargetAppTracker.shared.targetBundleID, NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""]
+        }
+        if frontID.contains(where: { GuideConfig.blocksCloud(bundleID: $0, onDevice: route.onDevice) }) {
+            throw ZapError("Zap doesn't send a password manager's screen to \(provider.displayName). Switch to a local model in Settings → AI Provider to get help here.")
+        }
+        guard await spendCall() else {
+            DebugLogger.log("MODEL", "\(job) skipped: task call budget used up")
+            throw ZapError("Zap has asked the AI enough times for this task. Follow the description, or press Esc and try again.")
         }
 
         // Zap reads the screen: a local model that can't take images would answer blind.
@@ -123,7 +160,8 @@ enum ModelClient {
             for includeOptional in [true, false] {
                 var urlRequest = URLRequest(url: url)
                 urlRequest.httpMethod = "POST"
-                urlRequest.timeoutInterval = job.timeout
+                // A laptop model reads an 8K-token prompt or a full screenshot far slower than a cloud one.
+                urlRequest.timeoutInterval = job.timeout * (provider.needsAPIKey ? 1 : 3)
                 urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 let body: [String: Any]
                 switch provider {
@@ -137,12 +175,15 @@ enum ModelClient {
                         urlRequest.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
                     }
                     body = request.anthropicBody(model: model, job: job, includeOptional: includeOptional)
-                case .openAI, .groq, .ollama, .customLocal:
+                case .ollama:
+                    body = request.ollamaBody(model: model, job: job, includeOptional: includeOptional)
+                case .openAI, .groq, .customLocal:
                     if !route.apiKey.isEmpty { urlRequest.setValue("Bearer \(route.apiKey)", forHTTPHeaderField: "Authorization") }
                     body = request.chatBody(model: model, job: job, provider: provider, includeOptional: includeOptional)
                 }
                 urlRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
                 do {
+                    let started = Date()
                     let (data, response) = try await session.data(for: urlRequest)
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     if includeOptional, ModelRequest.rejectsOptionalField(status: status, body: data) { continue }
@@ -154,6 +195,12 @@ enum ModelClient {
                     }
                     if let text = ModelRequest.replyText(from: data, provider: provider) {
                         DebugLogger.log("MODEL", "\(job) answered by \(provider.rawValue)/\(model)")
+                        let ms = Int(Date().timeIntervalSince(started) * 1000)
+                        let used = ModelRequest.usage(from: data, provider: provider) ?? (0, 0)
+                        DebugLogger.event("usage", ["job": "\(job)", "provider": provider.rawValue, "model": model,
+                                                    "in": used.input, "out": used.output, "ms": ms,
+                                                    "images": request.images.count])
+                        await MainActor.run { lastUsage = (used.input, used.output, ms, model) }
                         return text
                     }
                     if ModelRequest.refused(data) { throw ZapError("\(provider.displayName) declined to answer this one.") }

@@ -17,8 +17,19 @@ set -euo pipefail
 CERT_NAME="${ZAP_SIGNING_IDENTITY:-Zap Local Signer}"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
+# Lets codesign use the key without a Keychain prompt on every build. macOS asks once for
+# your Mac login password (the keychain's own password; it never leaves this Mac).
+allow_codesign() {
+  echo "==> Letting codesign use '$CERT_NAME' without asking on every build"
+  echo "    Enter your Mac login password when asked."
+  if ! security set-key-partition-list -S "apple-tool:,apple:,codesign:" -s -l "$CERT_NAME" "$KEYCHAIN" >/dev/null; then
+    echo "WARNING: not saved. codesign will keep asking until you click 'Always Allow' once." >&2
+  fi
+}
+
 if security find-identity -v -p codesigning | grep -q "\"$CERT_NAME\""; then
   echo "==> Code signing identity already exists: $CERT_NAME"
+  allow_codesign
   echo "    Run ./scripts/build-app.sh to use it."
   exit 0
 fi
@@ -94,11 +105,7 @@ security add-trusted-cert -p codeSign -k "$KEYCHAIN" "$TMP_DIR/cert.pem" >/dev/n
   echo "    (Could not auto-trust. If codesign complains later, open Keychain Access," \
        "find '$CERT_NAME', and set 'Code Signing' trust to 'Always Trust'.)"
 
-echo "==> Allowing codesign to use the new key without password prompts"
-security set-key-partition-list \
-  -S "apple-tool:,apple:,codesign:" \
-  -s -k "" \
-  "$KEYCHAIN" >/dev/null 2>&1 || true
+allow_codesign
 
 echo "==> Done. Now run:  ./scripts/build-app.sh"
 echo "    Zap will be signed with '$CERT_NAME', so TCC and Keychain"

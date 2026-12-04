@@ -1,0 +1,10 @@
+{
+  "app": "Notes",
+  "expect": [
+    "new note"
+  ],
+  "kind": "plan",
+  "screenContext": "Frontmost app: Notes\nAppearance: Light mode\nWindows: window \"Notes\" (focused)\nVisible elements: menu:File, menu:Edit, menu:Format, btn:New Note, btn:Delete, field:Search, row:iCloud, row:Notes\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Write a new note"
+}

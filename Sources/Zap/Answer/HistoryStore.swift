@@ -15,6 +15,12 @@ struct HistoryEntry: Codable, Identifiable, Equatable {
     var step = 0
     /// Set for a guided task: the actions it took, in order.
     var steps: [String]?
+    /// The latest run of a guided task, step by step: what was done and how ("2. Click File → you clicked “File”").
+    var log: [String]?
+    /// How that run ended ("Finished all 6 steps in 1 min 4 s", "Stopped at step 3 of 6…").
+    var outcome: String?
+    /// A question's whole conversation after the first answer ("You: …", "Zap: …").
+    var thread: [String]?
     var due = Date().addingTimeInterval(86_400)
 
     static let intervals: [Double] = [1, 3, 7]
@@ -51,8 +57,18 @@ final class HistoryStore: ObservableObject {
         return Array(entries.map(\.topic).filter { seen.insert($0.lowercased()).inserted }.prefix(30))
     }
 
+    /// Each entry may keep a Retina crop, so the log cannot grow without limit.
+    static let cap = 500
+
     func upsert(_ doubt: HistoryEntry) {
         if let i = entries.firstIndex(where: { $0.id == doubt.id }) { entries[i] = doubt } else { entries.insert(doubt, at: 0) }
+        if entries.count > Self.cap {
+            // Oldest by date, as the lists show them: an updated entry keeps its place in the array.
+            let dropped = entries.sorted { $0.date > $1.date }.dropFirst(Self.cap)
+            let ids = Set(dropped.map(\.id))
+            entries.removeAll { ids.contains($0.id) }
+            dropped.forEach(removeImage)
+        }
         save()
     }
 
@@ -60,12 +76,14 @@ final class HistoryStore: ObservableObject {
     /// it was started from ("Show me on screen"), so one request never leaves two entries. Called when
     /// the guide starts (so a stopped guide still shows) and again when it finishes.
     func recordGuide(task: String, app: String, steps: [String], from answer: UUID?, tested: Bool, helped: Bool,
-                     finished: Bool = true) {
+                     finished: Bool = true, log: [String]? = nil, outcome: String? = nil) {
         guard let first = steps.first else { return }
         let key = GuideMemory.taskKey(task)
         let origin = entries.first { $0.id == answer && $0.steps == nil }
         if var entry = entries.first(where: { $0.steps != nil && GuideMemory.taskKey($0.question) == key }) {
             entry.steps = steps
+            if let log { entry.log = log }
+            if let outcome { entry.outcome = outcome }
             // Doing a task again brings it back to the top.
             if !finished { entry.date = Date() }
             if finished { entry.solved = true }
@@ -76,6 +94,8 @@ final class HistoryStore: ObservableObject {
             var entry = origin ?? HistoryEntry(app: app, topic: task, question: task, nudge: first)
             entry.question = task
             entry.steps = steps
+            entry.log = log
+            entry.outcome = outcome
             entry.date = Date()
             entry.solved = finished
             upsert(entry)
@@ -91,8 +111,19 @@ final class HistoryStore: ObservableObject {
 
     func delete(_ doubt: HistoryEntry) {
         entries.removeAll { $0.id == doubt.id }
-        if let name = doubt.imageFile { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }
+        removeImage(of: doubt)
         save()
+    }
+
+    /// Clears every entry and crop with one save.
+    func removeAll() {
+        entries.forEach(removeImage)
+        entries = []
+        save()
+    }
+
+    private func removeImage(of doubt: HistoryEntry) {
+        if let name = doubt.imageFile { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }
     }
 
     /// Saves the region around the problem as a PNG beside the history file.

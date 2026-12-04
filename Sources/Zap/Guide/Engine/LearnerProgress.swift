@@ -25,6 +25,10 @@ enum LearnerProgress {
         defaults.set(all, forKey: key)
     }
 
+    static func clear(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key)
+    }
+
     static func fade(afterCompletions n: Int, enabled: Bool = OverlayPreferences.fading) -> GuideFade {
         guard enabled else { return .full }
         return n <= 1 ? .full : n <= 3 ? .short : .tryFirst
@@ -45,4 +49,6 @@ extension Notification.Name {
     static let zapGuideFinished = Notification.Name("zap.guideFinished")
     /// Posted when a guide starts, so History shows it even if it is stopped. userInfo: task, app, steps.
     static let zapGuideStarted = Notification.Name("zap.guideStarted")
+    /// Posted when a running guide is stopped, so History keeps how far it got.
+    static let zapGuideStopped = Notification.Name("zap.guideStopped")
 }

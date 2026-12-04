@@ -128,6 +128,7 @@ final class AnswerSession: ObservableObject {
             ringed = !answer.solved && !found.isEmpty
             if var entry = record {
                 entry.solved = solved
+                entry.thread = thread.flatMap { ["You: \($0.student)", "Zap: \($0.tutor)"] }
                 if answer.gave_answer { entry.rung = AnswerTutor.Rung.solution.rawValue }
                 record = entry
                 store.upsert(entry)

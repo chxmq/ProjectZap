@@ -32,9 +32,7 @@ enum ScreenRegionHelper {
     static func axGlobalRect(for region: ScreenRegion, on screen: NSScreen) -> CGRect? {
         guard region != .fullScreen else { return nil }
 
-        let axScreenTop = ScreenCoordinates.primaryHeight - screen.frame.maxY
-        let screenAX = CGRect(x: screen.frame.minX, y: axScreenTop,
-                              width: screen.frame.width, height: screen.frame.height)
+        let screenAX = ScreenCoordinates.axFrame(of: screen)
 
         // Lay regions out inside the app window; fall back to the screen if the
         // window is unknown or implausibly small (e.g. a tiny palette).
@@ -49,7 +47,7 @@ enum ScreenRegionHelper {
             return nil
         case .menuBar:
             // Absolute screen-top — the macOS menu bar is never window-relative.
-            return CGRect(x: screenAX.minX, y: axScreenTop,
+            return CGRect(x: screenAX.minX, y: screenAX.minY,
                           width: screenAX.width, height: max(menuBarHeight, 30))
         case .ribbon:
             // The app's toolbar: the top strip of its window.
@@ -82,9 +80,9 @@ enum ScreenRegionHelper {
     /// AX look at the same place.
     static func localRect(for region: ScreenRegion, on screen: NSScreen) -> CGRect? {
         guard let axRect = axGlobalRect(for: region, on: screen) else { return nil }
-        let axScreenTop = ScreenCoordinates.primaryHeight - screen.frame.maxY
-        return CGRect(x: axRect.minX - screen.frame.minX,
-                      y: axRect.minY - axScreenTop,
+        let screenAX = ScreenCoordinates.axFrame(of: screen)
+        return CGRect(x: axRect.minX - screenAX.minX,
+                      y: axRect.minY - screenAX.minY,
                       width: axRect.width, height: axRect.height)
     }
 }

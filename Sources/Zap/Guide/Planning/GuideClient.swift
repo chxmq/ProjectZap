@@ -15,13 +15,19 @@ final class GuideClient {
 
     // MARK: - Plan
 
-    func generatePlan(task: String, screenContext: String = "", sessionContext: String = "") async throws -> GuidePlan {
+    /// The last plan request's task and screen context, kept for an eval plan fixture.
+    private(set) var lastPlanContext: (task: String, screenContext: String)?
+
+    /// `useMemory: false` always asks the model (the eval scores the model, not this Mac's memory).
+    func generatePlan(task: String, screenContext: String = "", sessionContext: String = "",
+                      useMemory: Bool = true) async throws -> GuidePlan {
+        lastPlanContext = (task, screenContext)
         // A follow-up ("now make it bold") needs the live session, so it never comes from memory.
         let followUp = !sessionContext.isEmpty &&
             task.range(of: #"\b(this|that|these|those|it|its|again|also|now|same|previous|earlier)\b"#,
                        options: [.regularExpression, .caseInsensitive]) != nil
-        if !followUp, let remembered = memory.plan(for: task) {
-            DebugLogger.log("PLAN", "remembered plan for '\(task)' — no AI call")
+        if useMemory, !followUp, let remembered = memory.plan(for: task) {
+            DebugLogger.log("PLAN", "remembered plan (\(task.count)-char task) — no AI call")
             return remembered
         }
         let text = try await generate(.plan, system: GuidePrompts.desktopSystem,
@@ -40,6 +46,8 @@ final class GuideClient {
     func learnPlan(task: String, app: String, steps: [Step]) {
         memory.savePlan(GuidePlan(task: task, app: app.trimmingCharacters(in: .whitespaces), steps: steps), for: task)
     }
+
+    func forgetAllPlans() { memory.forgetAllPlans() }
 
     // MARK: - Recovery
 
@@ -91,7 +99,11 @@ final class GuideClient {
         }
         let container = box(obj["container"])
         let hint = String(((obj["hint"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
-        guard let first = (obj[targetLabel] as? [Any])?.first else {
+        // Models often trim, re-case or re-escape a long label key: then any other list of boxes is the target.
+        let key = obj[targetLabel] != nil ? targetLabel : obj.keys.sorted().first {
+            !["container", "hint", "confidence"].contains($0) && (obj[$0] is [[String: Any]] || obj[$0] is [[NSNumber]])
+        }
+        guard let key, let first = (obj[key] as? [Any])?.first else {
             return VisionBoxResponse(found: false, bbox: nil, label: nil, container: container, hint: hint)
         }
         let dict = first as? [String: Any]
@@ -124,15 +136,6 @@ final class GuideClient {
         memory.saveLabel(axLabel, app: appName, step: stepDescription)
     }
 
-    func storePick(app: String, stepKey: String, relX: Double, relY: Double) {
-        guard !app.isEmpty, !stepKey.isEmpty else { return }
-        memory.savePick(app: app, stepKey: stepKey, x: relX, y: relY)
-    }
-
-    func lookupPick(app: String, stepKey: String) async -> (relX: Double, relY: Double)? {
-        memory.pick(app: app, stepKey: stepKey)
-    }
-
     // MARK: - Model calls
 
     /// One guide call through the shared client, on the provider chosen in Settings.
@@ -148,12 +151,11 @@ final class GuideClient {
     }
 }
 
-/// Plans, labels and picks learned on this Mac, in one JSON file.
+/// Plans and labels learned on this Mac, in one JSON file (picks live in PickMemory).
 final class GuideMemory: @unchecked Sendable {
     private struct Store: Codable {
         var plans: [String: GuidePlan] = [:]
         var labels: [String: String] = [:]
-        var picks: [String: [Double]] = [:]
         var planRules: Int? = GuideMemory.planRules
     }
 
@@ -170,9 +172,18 @@ final class GuideMemory: @unchecked Sendable {
             .appendingPathComponent("ZapGuide", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         file = dir.appendingPathComponent("memory.json")
-        if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(Store.self, from: data) {
+        guard let data = try? Data(contentsOf: file) else { return }
+        if let saved = try? JSONDecoder().decode(Store.self, from: data) {
             store = saved
             if saved.planRules != Self.planRules { store.plans = [:]; store.planRules = Self.planRules }
+        } else {
+            // Keep the unreadable file aside so no save can erase it, and keep the labels
+            // (only plans hold Steps, the part that breaks when its shape changes).
+            try? FileManager.default.moveItem(at: file, to: dir.appendingPathComponent("memory.json.bad-\(Int(Date().timeIntervalSince1970))"))
+            struct Kept: Decodable { var labels: [String: String]? }
+            guard let kept = try? JSONDecoder().decode(Kept.self, from: data) else { return }
+            store.labels = kept.labels ?? [:]
+            write { _ in }  // save them now, or the next launch finds no memory.json
         }
     }
 
@@ -183,14 +194,11 @@ final class GuideMemory: @unchecked Sendable {
     func plan(for task: String) -> GuidePlan? { read { $0.plans[Self.taskKey(task)] } }
     func savePlan(_ plan: GuidePlan, for task: String) { write { $0.plans[Self.taskKey(task)] = plan } }
     func forgetPlan(_ task: String) { write { $0.plans[Self.taskKey(task)] = nil } }
+    /// Labels stay: they are keyed by app and step, not by the task the user typed.
+    func forgetAllPlans() { write { $0.plans = [:] } }
 
     func label(app: String, step: String) -> String? { read { $0.labels["\(app)|\(step)"] } }
     func saveLabel(_ label: String, app: String, step: String) { write { $0.labels["\(app)|\(step)"] = label } }
-
-    func pick(app: String, stepKey: String) -> (relX: Double, relY: Double)? {
-        read { s in s.picks["\(app)|\(stepKey)"].flatMap { $0.count == 2 ? ($0[0], $0[1]) : nil } }
-    }
-    func savePick(app: String, stepKey: String, x: Double, y: Double) { write { $0.picks["\(app)|\(stepKey)"] = [x, y] } }
 
     private func read<T>(_ body: (Store) -> T) -> T {
         lock.lock(); defer { lock.unlock() }

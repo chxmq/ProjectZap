@@ -73,6 +73,17 @@ struct Step: Codable, Identifiable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// A step that can't be undone, moves money, or touches passwords and sign-in. Zap never
+    /// clicks for the learner, so the guard is a clear caution before they click.
+    /// Only a CLICK can do the damage: an info or typing step that merely mentions a word
+    /// ("enter your email and password") must not get a "may not be undoable" warning.
+    var isRisky: Bool {
+        action == .click && "\(instruction) \(targetLabel) \(elementDescription)"
+            .range(of: Self.riskyPattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    static let riskyPattern = #"\b(delete|erase|wipe|uninstall|empty (the )?(trash|bin)|factory reset|reset|pay|payment|purchase|buy|checkout|check out|transfer|send money|revoke|permanently)\b"#
+
     /// The item the request itself names ("Sai", "Budget.xlsx") when this click points at it.
     /// Such a click is checked against the name, never taken on trust or swapped for another click.
     /// The request's verb is not an item: "Send" in "send a photo to Sai" is an ordinary button.
@@ -85,6 +96,31 @@ struct Step: Codable, Identifiable {
         guard action == .click, label != "  ", !RequestKind.actionVerbs.contains(name.lowercased()),
               words(task).contains(label) else { return nil }
         return name
+    }
+}
+
+/// Synthesized decoding requires every key, even for fields with a default, so a plan saved
+/// before a field existed would stop loading. In an extension so the memberwise init stays.
+extension Step {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        index = try c.decode(Int.self, forKey: .index)
+        instruction = try c.decode(String.self, forKey: .instruction)
+        findDescription = try c.decode(String.self, forKey: .findDescription)
+        targetLabel = try c.decode(String.self, forKey: .targetLabel)
+        elementDescription = try c.decode(String.self, forKey: .elementDescription)
+        action = try c.decode(StepAction.self, forKey: .action)
+        key = try c.decodeIfPresent(String.self, forKey: .key)
+        screenRegion = try c.decode(ScreenRegion.self, forKey: .screenRegion)
+        targetType = try c.decodeIfPresent(StepTargetType.self, forKey: .targetType) ?? .text
+        controlKind = try c.decodeIfPresent(String.self, forKey: .controlKind) ?? ""
+        anchorText = try c.decodeIfPresent(String.self, forKey: .anchorText) ?? ""
+        anchorPosition = try c.decodeIfPresent(String.self, forKey: .anchorPosition) ?? ""
+        autoAdvanceSeconds = try c.decodeIfPresent(Double.self, forKey: .autoAdvanceSeconds) ?? 0
+        silent = try c.decodeIfPresent(Bool.self, forKey: .silent) ?? false
+        advanceOnAnyClick = try c.decodeIfPresent(Bool.self, forKey: .advanceOnAnyClick) ?? false
+        accessibleName = try c.decodeIfPresent(String.self, forKey: .accessibleName) ?? ""
+        awaitURL = try c.decodeIfPresent(String.self, forKey: .awaitURL) ?? ""
     }
 }
 

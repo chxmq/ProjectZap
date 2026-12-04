@@ -58,10 +58,7 @@ struct NotchView: View {
     private var header: some View {
         HStack {
             ZapWordmark(size: .small)
-            Spacer()
-            if session.busy || notch.planning {
-                ProgressView().controlSize(.small).tint(ZapTheme.amber)
-            }
+            Spacer()   // no spinner here: the panel below already shows one with what Zap is doing
         }
         .padding(.horizontal, 16)
         // Under a notch it sits in the band beside it, which DNK keeps clear above the panel.

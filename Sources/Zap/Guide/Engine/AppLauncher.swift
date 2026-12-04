@@ -52,9 +52,8 @@ enum AppLauncher {
         // the Trash window (checked via targetLabel) — never a launch.
         let label = step.targetLabel.lowercased()
         let targetIsEmptyButton = label.hasPrefix("empty")
-        let mentionsTrash = text.contains("trash") || text.contains("bin")
         let inFinder = TargetAppTracker.shared.targetName.lowercased().contains("finder")
-        if mentionsTrash, !wantsContextMenu, !targetIsEmptyButton,
+        if mentionsTrash(text), !wantsContextMenu, !targetIsEmptyButton,
            !TargetAppTracker.shared.isBrowser,
            (text.contains("dock") || inFinder) {
             return .trash
@@ -64,6 +63,12 @@ enum AppLauncher {
         guard !wantsContextMenu, text.contains("dock") || text.hasPrefix("open ") else { return nil }
         guard let name = appName(in: step), let url = resolveApp(named: name) else { return nil }
         return .app(name: name, url: url)
+    }
+
+    /// "trash"/"bin" as a whole word: "Robin", "Cabinet", "combine" and
+    /// "/usr/local/bin" must not open the Trash.
+    static func mentionsTrash(_ text: String) -> Bool {
+        text.range(of: #"(?i)(?<![\w/])(trash|bin)(?![\w/])"#, options: .regularExpression) != nil
     }
 
     /// Performs the launch. Returns a spoken confirmation.

@@ -55,11 +55,13 @@ struct OnboardingView: View {
                     detail: "Lets you speak to Zap instead of typing",
                     buttonTitle: "Grant"
                 ) {
-                    MicHandler.shared.requestPermission()
-                    // If the system prompts were already used up, send them to
-                    // Settings after a beat.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                        if !micGranted { openPane("Privacy_Microphone") }
+                    let mic = AVCaptureDevice.authorizationStatus(for: .audio)
+                    if mic == .notDetermined || SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+                        // A system prompt will ask; Settings would cover it.
+                        MicHandler.shared.requestPermission()
+                    } else {
+                        // Prompts used up: open the pane for whichever is still off.
+                        openPane(mic == .authorized ? "Privacy_SpeechRecognition" : "Privacy_Microphone")
                     }
                 }
             }

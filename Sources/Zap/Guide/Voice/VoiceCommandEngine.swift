@@ -61,14 +61,15 @@ final class VoiceCommandEngine {
         }
 
         state = .working
-        DebugLogger.log("VOICE", "heard: '\(text)'")
+        DebugLogger.log("VOICE", "heard \(text.count) chars")
 
         if GuidanceEngine.shared.isRunning {
             // Mid-guide: spoken correction / follow-up → recover & continue.
             OverlayWindowController.shared.showBanner("“\(text)”")
             GuidanceEngine.shared.applyVoiceCorrection(text)
             state = .idle
-        } else if RequestKind.classify(text) == .ask {
+        } else if GuideModule.pendingQuestion != nil || RequestKind.classify(text) == .ask {
+            // An answer to Zap's question goes the same way as a typed one (submit joins it to the request).
             // A question about the screen: answered and ringed in the notch.
             OverlayWindowController.shared.hideDot()
             NotchModel.shared.open()
@@ -91,26 +92,9 @@ final class VoiceCommandEngine {
             return
         }
 
-        OverlayWindowController.shared.showBanner("Planning: “\(task)”…")
         Speaker.shared.speak("Okay, let me figure that out.")
-        do {
-            let context = ScreenContextBuilder.build()
-            DebugLogger.log("PLAN", "screenContext \(context.count) chars")
-            let plan = try await GuideClient.shared.generatePlan(
-                task: task, screenContext: context,
-                sessionContext: RecentTasks.shared.contextForPlan())
-            OverlayWindowController.shared.hideDot()
-            GuidanceEngine.shared.startGuidance(plan: plan)
-            DebugLogger.log("VOICE", "started guide for '\(task)' (\(plan.steps.count) steps)")
-        } catch {
-            if case let APIError.serverMessage(detail) = error {
-                OverlayWindowController.shared.showBanner("I couldn't plan that: \(detail)", autoDismissAfter: 10)
-            } else {
-                OverlayWindowController.shared.showBanner("I couldn't plan that. Hold the right ⌘ key and try again.", autoDismissAfter: 8)
-            }
-            Speaker.shared.speak("Sorry, I couldn't plan that. Please try again.")
-            DebugLogger.log("VOICE", "plan failed: \(error.localizedDescription)")
-        }
+        // The typed path: planning flag, clarify questions and errors all handled there.
+        await NotchModel.shared.guide(task)
         state = .idle
     }
 }

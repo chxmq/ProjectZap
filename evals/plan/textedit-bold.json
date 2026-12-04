@@ -1,0 +1,10 @@
+{
+  "app": "TextEdit",
+  "expect": [
+    "bold"
+  ],
+  "kind": "plan",
+  "screenContext": "Frontmost app: TextEdit\nAppearance: Light mode\nWindows: window \"Untitled\" (focused)\nVisible elements: menu:File, menu:Edit, menu:Format, menu:View, menu:Window, popup:Helvetica, popup:Regular, popup:12, btn:Bold, btn:Italic, btn:Underline, textarea:Untitled\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Make the selected text bold"
+}

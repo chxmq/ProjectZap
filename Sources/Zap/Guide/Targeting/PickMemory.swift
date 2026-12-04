@@ -23,8 +23,8 @@ final class PickMemory {
     private let queue = DispatchQueue(label: "zap.pickmemory")
     private let fileURL: URL
 
-    private init() {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    init(folder: URL? = nil) {
+        let dir = folder ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ZapGuide", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         fileURL = dir.appendingPathComponent("pick_memory.json")
@@ -49,24 +49,6 @@ final class PickMemory {
             persist()
         }
         DebugLogger.log("PICKMEM", "remembered pick for '\(stepKey)' in \(app) at rel (\(String(format: "%.2f", rel.x)),\(String(format: "%.2f", rel.y)))")
-        // Also kept in the guide's local memory (GuideClient); see prefetch.
-        GuideClient.shared.storePick(app: app.lowercased(), stepKey: stepKey.lowercased(),
-                                        relX: Double(rel.x), relY: Double(rel.y))
-    }
-
-    /// Copy this step's pick from the guide's local memory into this store
-    /// before an ambiguity is shown, so the (synchronous) recall can use it.
-    /// No-op when this store already has it; a miss just means we ask.
-    func prefetch(app: String, stepKey: String) async {
-        guard !app.isEmpty, !stepKey.isEmpty else { return }
-        let k = key(app: app, stepKey: stepKey)
-        if queue.sync(execute: { store[k] != nil }) { return }   // already known locally
-        guard let saved = await GuideClient.shared.lookupPick(app: app.lowercased(), stepKey: stepKey.lowercased()) else { return }
-        let rel = CGPoint(x: saved.relX, y: saved.relY)
-        queue.sync {
-            if store[k] == nil { store[k] = rel; persist() }
-        }
-        DebugLogger.log("PICKMEM", "prefetched saved pick for '\(stepKey)' in \(app) at rel (\(String(format: "%.2f", rel.x)),\(String(format: "%.2f", rel.y)))")
     }
 
     /// The remembered pick as an ABSOLUTE AX point on the given window, or nil.
@@ -82,7 +64,7 @@ final class PickMemory {
     private func persist() {
         let dict = store.mapValues { [$0.x, $0.y] }
         if let data = try? JSONSerialization.data(withJSONObject: dict) {
-            try? data.write(to: fileURL)
+            try? data.write(to: fileURL, options: .atomic)
         }
     }
 

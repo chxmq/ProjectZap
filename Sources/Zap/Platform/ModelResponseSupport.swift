@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-/// Shared by every model call: readable error messages and screenshot encoding.
+/// Shared by every model call: readable error messages.
 enum LLMErrorParsing {
     static func friendlyMessage(from data: Data, status: Int, provider: LLMBackend) -> String {
         let raw = String(data: data, encoding: .utf8) ?? ""
@@ -23,6 +23,7 @@ enum LLMErrorParsing {
             if let msg = err["message"] as? String, !msg.isEmpty { return msg }
             if let msg = err["type"] as? String, !msg.isEmpty { return msg }
         }
+        if let msg = json["error"] as? String, !msg.isEmpty { return msg }   // Ollama's own API
         if let msg = json["message"] as? String, !msg.isEmpty { return msg }
         return nil
     }
@@ -50,6 +51,10 @@ enum LLMErrorParsing {
             if provider == .gemini, lower.contains("free_tier") || lower.contains("free tier") || lower.contains("generativelanguage") {
                 return "Your Google Gemini key is out of free-tier quota for this model. Either switch to a model that still has free quota (try gemini-3.8-flash) in Settings → AI Provider, or enable billing for this Google Cloud project at aistudio.google.com."
             }
+            // OpenAI's no-credit 429 (insufficient_quota) never clears on retry.
+            if lower.contains("insufficient_quota") || lower.contains("billing") {
+                return "Your \(name) account is out of credit. Add billing with \(name), or switch provider in Settings → AI Provider."
+            }
             return "\(name) rate-limited this request. Try again in a moment."
         }
 
@@ -76,36 +81,5 @@ enum LLMErrorParsing {
         }
 
         return nil
-    }
-}
-
-/// Downscales a screenshot to JPEG for a model request.
-enum LLMImageEncoding {
-    /// `NSImage.lockFocus` / `NSGraphicsContext` are main-thread-only; Gemini
-    /// calls run in async contexts, so we hop before resizing.
-    static func jpegData(from image: NSImage, maxDimension: CGFloat) async -> Data? {
-        await MainActor.run {
-            let target = image.resized(maxDimension: maxDimension)
-            guard let tiff = target.tiffRepresentation,
-                  let rep = NSBitmapImageRep(data: tiff) else { return nil }
-            return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.85])
-        }
-    }
-
-}
-
-private extension NSImage {
-    func resized(maxDimension: CGFloat) -> NSImage {
-        let w = size.width
-        let h = size.height
-        let scale = min(1, maxDimension / max(w, h))
-        let nw = w * scale
-        let nh = h * scale
-        let img = NSImage(size: NSSize(width: nw, height: nh))
-        img.lockFocus()
-        defer { img.unlockFocus() }
-        NSGraphicsContext.current?.imageInterpolation = .high
-        draw(in: NSRect(x: 0, y: 0, width: nw, height: nh), from: NSRect(origin: .zero, size: size), operation: .copy, fraction: 1)
-        return img
     }
 }

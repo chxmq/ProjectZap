@@ -1,0 +1,20 @@
+{
+  "app": "Safari",
+  "box": [
+    280,
+    280,
+    520,
+    336
+  ],
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click Compose to start a new email.",
+  "kind": "ground",
+  "label": "Compose",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

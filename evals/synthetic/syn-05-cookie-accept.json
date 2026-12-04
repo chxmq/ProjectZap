@@ -1,0 +1,20 @@
+{
+  "app": "Safari",
+  "box": [
+    2100,
+    1520,
+    2270,
+    1576
+  ],
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Close the cookie banner by clicking Accept all.",
+  "kind": "ground",
+  "label": "Accept all",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

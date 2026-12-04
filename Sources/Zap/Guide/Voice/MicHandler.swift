@@ -157,7 +157,7 @@ final class MicHandler {
     func stop() {
         guard completion != nil, stoppedAt == nil else { return }
         stoppedAt = Self.now
-        DebugLogger.log("MIC", "stop — finalizing (partial='\(transcript)')")
+        DebugLogger.log("MIC", "stop — finalizing (partial \(transcript.count) chars)")
         stopAudio()
         request?.endAudio()
     }
@@ -209,10 +209,10 @@ final class MicHandler {
             lastWordsAt = Self.now
         }
         if isFinal {
-            DebugLogger.log("MIC", "final transcript: '\(transcript)'")
+            DebugLogger.log("MIC", "final transcript: \(transcript.count) chars")
             finishWithTranscript()
         } else if let error {
-            DebugLogger.log("MIC", "recognition ended (\(error)); partial='\(transcript)'")
+            DebugLogger.log("MIC", "recognition ended (\(error)); partial \(transcript.count) chars")
             finishWithTranscript(error: error)
         }
     }

@@ -2,90 +2,51 @@ import AppKit
 import Combine
 import Foundation
 
-/// Global hotkey monitor backed by `NSEvent.addGlobalMonitorForEvents`.
-///
-/// Each `HotkeyAction` is bound to its own configurable combo. Whenever the
-/// user changes any binding via Settings, the manager rebuilds its monitor,
+/// The configurable Settings hotkeys, registered as consuming `KeyEventTap`
+/// hotkeys: the focused app no longer also acts on the combo (⇧⌘G used to open
+/// Finder's "Go to Folder" too), and the session tap sees keys typed in Zap's own
+/// windows. Whenever the user changes a binding the hotkeys are re-registered,
 /// so changes take effect immediately.
 final class HotkeyManager {
     static let shared = HotkeyManager()
 
-    private var globalMonitor: Any?
-    /// Local monitor — fires when **Zap itself** is the frontmost app.
-    /// `addGlobalMonitorForEvents` only delivers events from *other* apps,
-    /// so without a local twin, hotkeys silently no-op while the user is
-    /// interacting with Zap's own windows (notch panel, Settings window).
-    private var localMonitor: Any?
     private var actionHandlers: [HotkeyAction: () -> Void] = [:]
     private var observers: Set<AnyCancellable> = []
+    /// Set while Settings records a new combo: the tap would otherwise swallow an
+    /// already-bound combo and run its action instead of letting it be recorded.
+    var paused = false { didSet { installHotkeys() } }
 
     private init() {}
 
     func register(actions: [HotkeyAction: () -> Void]) {
         self.actionHandlers = actions
-        installMonitor()
+        installHotkeys()
 
         observers.removeAll()
         AppSettings.shared.$hotkeyBindings
             .dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.installMonitor() }
+            .sink { [weak self] _ in self?.installHotkeys() }
             .store(in: &observers)
     }
 
-    private func installMonitor() {
-        if let globalMonitor {
-            NSEvent.removeMonitor(globalMonitor)
-            self.globalMonitor = nil
-        }
-        if let localMonitor {
-            NSEvent.removeMonitor(localMonitor)
-            self.localMonitor = nil
-        }
-
-        // Snapshot current bindings so the closure does not read mutable state.
-        let snapshot: [(HotkeyAction, HotkeyBinding)] = HotkeyAction.allCases.map {
-            ($0, AppSettings.shared.binding(for: $0))
-        }
-
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            self?.handle(event: event, snapshot: snapshot, swallow: false)
-        }
-
-        // Local monitor returns the event back to the responder chain unless
-        // the binding matched and we want to swallow it, so e.g. Cmd+; in a
-        // text field still types ";" if the user hasn't bound that combo.
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
-            return self.handle(event: event, snapshot: snapshot, swallow: true) ? nil : event
-        }
-    }
-
-    /// Returns `true` if the event matched a registered hotkey (callers
-    /// can use this to swallow the event). Always invokes the matching
-    /// handler on the main actor.
-    ///
-    /// We require an EXACT modifier match (not "configured ⊆ pressed") so
-    /// binding `⌘⇧;` does not also fire on `⌘⇧⌥;` — which would steal
-    /// other apps' shortcuts and let a tighter binding (`⌘C`) eat a
-    /// looser one's events (`⌘⇧C`).
-    @discardableResult
-    private func handle(event: NSEvent, snapshot: [(HotkeyAction, HotkeyBinding)], swallow: Bool) -> Bool {
-        let activeMods = event.modifierFlags.intersection(Self.trackedModifiers)
-        for (action, binding) in snapshot where event.keyCode == binding.keyCode {
-            let configured = NSEvent.ModifierFlags(rawValue: binding.flags)
-                .intersection(Self.trackedModifiers)
-            guard activeMods == configured else { continue }
-            if let handler = self.actionHandlers[action] {
+    /// Replaces each action's tap hotkey with its current binding. The tap needs an
+    /// EXACT modifier match, so binding `⌘⇧;` does not also fire (and swallow) `⌘⇧⌥;`.
+    private func installHotkeys() {
+        let tap = KeyEventTap.shared
+        for action in HotkeyAction.allCases {
+            tap.unregister(name: action.rawValue)
+            guard !paused, let handler = actionHandlers[action] else { continue }
+            let binding = AppSettings.shared.binding(for: action)
+            tap.register(keyCode: CGKeyCode(binding.keyCode), flags: Self.tapFlags(binding), name: action.rawValue) {
                 Task { @MainActor in handler() }
-                return swallow
             }
         }
-        return false
     }
 
-    /// We compare against this fixed set so device-state flags (caps lock,
-    /// numeric pad, function key, system mask bits) on the event don't
-    /// flip an otherwise valid match into a miss.
-    private static let trackedModifiers: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
+    /// NSEvent.ModifierFlags and CGEventFlags use the same ⇧⌃⌥⌘ bits (the NX_*MASK
+    /// values), so the raw value carries over once caps lock, fn etc. are masked off.
+    static func tapFlags(_ binding: HotkeyBinding) -> CGEventFlags {
+        CGEventFlags(rawValue: UInt64(binding.flags) & KeyEventTap.significantMask)
+    }
 }

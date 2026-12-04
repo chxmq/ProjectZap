@@ -21,9 +21,10 @@ enum PlanParser {
 
         let rawSteps = (object["steps"] as? [[String: Any]]) ?? []
 
-        let steps: [Step] = rawSteps.enumerated().compactMap { offset, dict in
+        // The prompt asks for at most 15 steps; a longer plan is cut, not trusted.
+        let steps: [Step] = Array(rawSteps.prefix(GuideConfig.maxPlanSteps).enumerated().compactMap { offset, dict in
             stepFromDict(dict, fallbackIndex: offset + 1)
-        }
+        })
 
         guard !steps.isEmpty else { throw APIError.decodingError }
         let title = (object["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -106,7 +107,7 @@ enum PlanParser {
         let replan = (object["replan"] as? Bool) ?? false
         let scrollDirection = (object["scrollDirection"] as? String) ?? ""
         let rawSteps = (object["steps"] as? [[String: Any]]) ?? []
-        let steps = rawSteps.enumerated().compactMap { offset, dict in
+        let steps = rawSteps.prefix(GuideConfig.maxReplanSteps).enumerated().compactMap { offset, dict in
             stepFromDict(dict, fallbackIndex: offset + 1)
         }
         return RecoverResult(

@@ -17,8 +17,8 @@ final class RecentTasks {
 
     private let recentURL: URL
 
-    private init() {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    init(folder: URL? = nil) {
+        let dir = folder ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ZapGuide", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         recentURL = dir.appendingPathComponent("recent_tasks.json")
@@ -48,11 +48,16 @@ final class RecentTasks {
         return lines.joined(separator: "\n")
     }
 
+    func clear() {
+        recentTasks = []
+        persistRecent()
+    }
+
     // MARK: - Persistence
 
     private func persistRecent() {
         if let data = try? JSONEncoder().encode(recentTasks) {
-            try? data.write(to: recentURL)
+            try? data.write(to: recentURL, options: .atomic)
         }
     }
 

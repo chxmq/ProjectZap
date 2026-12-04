@@ -1,0 +1,20 @@
+{
+  "app": "Finder",
+  "box": [
+    1580,
+    740,
+    1754,
+    796
+  ],
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click Empty Bin to confirm.",
+  "kind": "ground",
+  "label": "Empty Bin",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

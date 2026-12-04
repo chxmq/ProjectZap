@@ -1,0 +1,20 @@
+{
+  "app": "Notes",
+  "box": [
+    1240,
+    800,
+    1377,
+    856
+  ],
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "\u0a38\u0a47\u0a35 \u0a15\u0a30\u0a4b '\u0a24\u0a47 \u0a15\u0a32\u0a3f\u0a71\u0a15 \u0a15\u0a30\u0a4b\u0964",
+  "kind": "ground",
+  "label": "\u0a38\u0a47\u0a35 \u0a15\u0a30\u0a4b",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

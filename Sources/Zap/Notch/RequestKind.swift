@@ -66,11 +66,11 @@ enum TaskTitle {
         "give": "gave", "keep": "kept", "cut": "cut", "leave": "left", "build": "built", "choose": "chose",
         "quit": "quit", "see": "saw", "let": "let", "begin": "began", "log": "logged", "pin": "pinned",
         "unpin": "unpinned", "zip": "zipped", "unzip": "unzipped", "crop": "cropped", "stop": "stopped",
-        "drop": "dropped", "format": "formatted", "backup": "backed up",
+        "drop": "dropped", "format": "formatted", "backup": "backed up", "reset": "reset",
     ]
     private static let regular = RequestKind.actionVerbs.union([
         "check", "edit", "paste", "select", "post", "call", "message", "email", "join", "watch", "fill",
-        "pick", "view", "learn", "fix", "clear", "reset", "turn",
+        "pick", "view", "learn", "fix", "clear", "turn",
     ])
 
     static func tidy(_ request: String) -> String {

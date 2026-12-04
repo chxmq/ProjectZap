@@ -104,7 +104,7 @@ final class AXTreeReader: @unchecked Sendable {
         ["AXButton", "AXMenuItem", "AXCheckBox", "AXLink", "AXRadioButton",
          "AXImage", "AXMenuButton", "AXPopUpButton"]
 
-    func deepFindByName(_ name: String, restrictRect: CGRect? = nil) async -> AXElementInfo? {
+    func deepFindByName(_ name: String, restrictRect: CGRect? = nil, preferRect: CGRect? = nil) async -> AXElementInfo? {
         let words = name.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { $0.count >= 2 && !Self.deepStopWords.contains($0) }
@@ -120,12 +120,7 @@ final class AXTreeReader: @unchecked Sendable {
                 let deadline = Date().addingTimeInterval(0.9)
                 self.deepCollectByName(app, depth: 0, words: words, restrict: restrictRect,
                                        results: &hits, deadline: deadline)
-                // Prefer the smallest CLICKABLE match — the icon button itself, not
-                // a big container that happens to carry the same accessible name.
-                func boxArea(_ e: AXElementInfo) -> CGFloat { e.frame.width * e.frame.height }
-                let best = hits.filter { Self.deepClickableRoles.contains($0.role) }
-                                .min(by: { boxArea($0) < boxArea($1) })
-                    ?? hits.min(by: { boxArea($0) < boxArea($1) })
+                let best = Self.pickDeepMatch(hits, words: words, preferRect: preferRect)
                 if let b = best {
                     DebugLogger.log("AX", "DEEP name search '\(name)' → \(b.role) '\(b.title.isEmpty ? b.description : b.title)' at (\(Int(b.center.x)),\(Int(b.center.y)))")
                 } else {
@@ -134,6 +129,31 @@ final class AXTreeReader: @unchecked Sendable {
                 cont.resume(returning: best)
             }
         }
+    }
+
+    /// The element the name names: not one where the name follows an action word ("Start video
+    /// call with Sai RVCE" is a call button, not Sai's chat). Then the one inside the step's
+    /// region, a clickable role, and the smallest box (the icon itself, not a container that
+    /// carries the same name).
+    static func pickDeepMatch(_ hits: [AXElementInfo], words: [String], preferRect: CGRect?) -> AXElementInfo? {
+        let named = hits.filter { !nameFollowsAction(words, in: $0.title.isEmpty ? $0.description : $0.title) }
+        func rank(_ e: AXElementInfo) -> (Int, Int, CGFloat) {
+            ((preferRect?.contains(e.center) ?? true) ? 0 : 1,
+             deepClickableRoles.contains(e.role) ? 0 : 1,
+             e.frame.width * e.frame.height)
+        }
+        return named.min { rank($0) < rank($1) }
+    }
+
+    private static let deepActionWords: Set<String> = [
+        "call", "video", "voice", "audio", "facetime", "delete", "remove", "block", "report",
+        "mute", "archive", "leave", "exit", "clear", "share", "forward"]
+
+    /// True when an action word comes before the name in the label ("video call with sai").
+    static func nameFollowsAction(_ words: [String], in label: String) -> Bool {
+        let tokens = label.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        guard let first = words.first, let at = tokens.firstIndex(where: { $0.hasPrefix(first) }) else { return false }
+        return tokens[..<at].contains { deepActionWords.contains($0) }
     }
 
     private func deepCollectByName(_ element: AXUIElement, depth: Int, words: [String],
@@ -529,6 +549,46 @@ final class AXTreeReader: @unchecked Sendable {
             element = parent as! AXUIElement
         }
         return nil
+    }
+
+    /// An element's current frame, or nil once the element is gone (closed, re-rendered).
+    func liveFrame(of element: AXUIElement) -> CGRect? {
+        var positionRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionRef) == .success else { return nil }
+        return copyFrame(element)
+    }
+
+    /// Whether something else sits on top of `target` at `point`: another app's window, a
+    /// pop-up, an ad, a cookie banner, a sticky header, or a row scrolled out of view. The
+    /// element hit must be the target, inside it, or a container above it (hit-testing often
+    /// stops at a container). When the hit test fails, it answers false: never block on a guess.
+    func isCovered(_ target: AXUIElement, at point: CGPoint) -> Bool {
+        var ref: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &ref) == .success,
+              let hit = ref else { return false }
+        var hitPID: pid_t = 0
+        var targetPID: pid_t = 0
+        AXUIElementGetPid(hit, &hitPID)
+        AXUIElementGetPid(target, &targetPID)
+        if hitPID == ProcessInfo.processInfo.processIdentifier { return false } // Zap's own overlay
+        let covered = hitPID != targetPID
+            || !(Self.ancestors(of: hit, include: target, depth: 8) || Self.ancestors(of: target, include: hit, depth: 40))
+        if covered {
+            DebugLogger.log("COVER", "on top: \(copyStringAttribute(hit, kAXRoleAttribute)) '\(copyStringAttribute(hit, kAXDescriptionAttribute).prefix(40))' pid \(hitPID) (target pid \(targetPID))")
+        }
+        return covered
+    }
+
+    private static func ancestors(of start: AXUIElement, include other: AXUIElement, depth: Int) -> Bool {
+        var element = start
+        for _ in 0...depth {
+            if CFEqual(element, other) { return true }
+            var parentRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, kAXParentAttribute as CFString, &parentRef) == .success,
+                  let parent = parentRef else { return false }
+            element = parent as! AXUIElement
+        }
+        return false
     }
 
     /// Whether an element is an ON/selected toggle (radio button, checkbox,

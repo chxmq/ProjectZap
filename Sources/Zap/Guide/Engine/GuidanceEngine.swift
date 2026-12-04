@@ -82,18 +82,49 @@ final class GuidanceEngine: ObservableObject {
     @Published private(set) var helpLine: String?
     private var misses = MissCounter()
 
+    // Per-run and per-step counts, for the events log and the recovery cap.
+    private var runStarted = Date()
+    private var runRecoveries = 0
+    /// The step the per-step counts belong to; a re-locate of the same step keeps them.
+    private var countedStep = -1
+    private var stepRecoveries = 0
+    private var stepWrongClicks = 0
+    /// How the shown step was found (an AX/OCR/vision layer, "describe", "key"…); "" until shown.
+    private var stepLayer = ""
+    /// A covered target already asked recovery once on this step.
+    private var coverHandled = false
+    /// Keeps a shown box on its target (see startBoxWatch).
+    private var boxWatch: Timer?
+    private var scrollMonitor: Any?
+    private var lastScrollAt = Date.distantPast
+    /// The target window as it looked when the box went up (16x16 grey), and how many times a
+    /// change in it re-found this step's target.
+    private var watchPixels: [UInt8]?
+    private var pixelRefinds = 0
+    /// How the shown step ended, in words, for History ("you clicked “File”").
+    private var stepEnd = ""
+    /// This run step by step, and how it ended, for History.
+    private var runLog: [String] = []
+    private var runOutcome = ""
+
     private init() {}
 
     // MARK: - Lifecycle
 
     func startGuidance(plan: GuidePlan) {
-        NSLog("[Zap] startGuidance: %d steps, task='%@'", plan.steps.count, plan.task)
-        DebugLogger.log("ENGINE", "startGuidance steps=\(plan.steps.count) task='\(plan.task)'")
+        NSLog("[Zap] startGuidance: %d steps", plan.steps.count)
+        DebugLogger.log("ENGINE", "startGuidance steps=\(plan.steps.count) task=\(plan.task.count) chars")
 
         // Full reset so a second guide starts clean. onTaskComplete() leaves the
         // engine partially dirty (state=.complete, indices/monitors not cleared);
         // without this reset re-entry would stall.
         resetForNewRun()
+        DebugLogger.runID = String(UUID().uuidString.prefix(8))
+        runStarted = Date()
+        runRecoveries = 0
+        runLog = []
+        runOutcome = ""
+        ModelClient.callBudget = GuideConfig.maxModelCallsPerTask
 
         steps = plan.steps
         stepCount = plan.steps.count
@@ -101,6 +132,7 @@ final class GuidanceEngine: ObservableObject {
         planTitle = plan.title
         NotificationCenter.default.post(name: .zapGuideStarted, object: nil, userInfo: [
             "task": plan.task, "app": plan.app, "steps": plan.steps.map(\.instruction),
+            "log": [String](), "outcome": "Started, not finished.",
         ])
         fade = LearnerProgress.fade(afterCompletions: LearnerProgress.completions(of: plan.task))
         helpShown = false
@@ -184,6 +216,9 @@ final class GuidanceEngine: ObservableObject {
     /// target, tokens) and returns the engine to idle. Shared by stop + start.
     private func resetForNewRun() {
         locateToken += 1
+        stopBoxWatch()
+        countedStep = -1
+        stepLayer = ""
         removeClickMonitor()
         removeKeyAdvanceMonitor()
         stagedStepLabels.removeAll()   // stale labels must never leak into a new run's cache
@@ -226,6 +261,13 @@ final class GuidanceEngine: ObservableObject {
     }
 
     func stopGuidance() {
+        if isRunning {
+            endRun("stopped")
+            if !taskName.isEmpty, !steps.isEmpty {
+                NotificationCenter.default.post(name: .zapGuideStopped, object: nil, userInfo: historyInfo)
+            }
+        }
+        stopBoxWatch()
         isRunning = false
         state = .idle
         locateToken += 1
@@ -247,6 +289,7 @@ final class GuidanceEngine: ObservableObject {
     /// Advance to the next step. Ignored while a locate is in flight.
     func nextStep() {
         guard isRunning, state != .locating else { return }
+        stepEnd = "skipped with Next"
         let target = currentStepIndex + 1
         OverlayWindowController.shared.hideDot()
         Task { await executeStep(index: target) }
@@ -283,6 +326,8 @@ final class GuidanceEngine: ObservableObject {
     private func executeStep(index: Int) async {
         guard isRunning else { return }
         guard index >= 0 else { return }
+        noteStepOutcome(advancingTo: index)
+        stopBoxWatch()
         guard index < steps.count else {
             await onTaskComplete()
             return
@@ -298,12 +343,21 @@ final class GuidanceEngine: ObservableObject {
         pendingReveal = nil
         clearHelp()
 
+        // A step that can't be undone (or moves money, or touches a password) is said and shown with
+        // a caution, even on a run that otherwise stays quiet.
+        let caution = step.isRisky ? L10n.t("risky_caution") : ""
+        if !caution.isEmpty {
+            currentInstruction = "⚠️ \(caution) \(step.instruction)"
+            DebugLogger.log("GUARD", "risky step \(index + 1): '\(step.instruction)'")
+        }
         if step.silent {
             Speaker.shared.stop() // pure-wait step (e.g. countdown): show, don't narrate
         } else if fade == .short {
-            Speaker.shared.speak(LearnerProgress.short(step.instruction))
+            Speaker.shared.speak(LearnerProgress.short(step.instruction) + (caution.isEmpty ? "" : " " + caution))
         } else if fade == .full {
-            Speaker.shared.speak(step.instruction)
+            Speaker.shared.speak(caution.isEmpty ? step.instruction : "\(step.instruction) \(caution)")
+        } else if !caution.isEmpty {
+            Speaker.shared.speak(caution)
         }
 
         // URL-GATED navigation: don't point at anything. The user was just told
@@ -311,6 +365,7 @@ final class GuidanceEngine: ObservableObject {
         // the browser URL and advance the moment it matches. Robust to how they
         // navigate — no brittle address-bar → type → Return sequence to mis-point.
         if !step.awaitURL.isEmpty {
+            stepLayer = "url"
             beginURLWait(step: step, index: index)
             return
         }
@@ -324,6 +379,7 @@ final class GuidanceEngine: ObservableObject {
         // launches it directly. Dock icons carry NO text, so vision is doing its
         // hardest work for something we can just ask macOS to do.
         if effective.action == .click, let launch = AppLauncher.target(for: effective) {
+            stepLayer = "launch"
             await runLauncherStep(effective, launch: launch)
             return
         }
@@ -337,11 +393,13 @@ final class GuidanceEngine: ObservableObject {
             // the "click your new photo" step). Skip detection entirely:
             // describe it and advance on any click.
             if isUserChoiceStep(effective) {
+                stepLayer = "choice"
                 presentUserChoiceStep(effective)
             } else {
                 await locateAndShow(step: effective)
             }
         case .type, .key, .info:
+            stepLayer = effective.action.rawValue
             presentNonClickStep(effective)
         }
     }
@@ -370,6 +428,7 @@ final class GuidanceEngine: ObservableObject {
             let deadline = Date().addingTimeInterval(180)
             while isRunning, currentStepIndex == index, token == locateToken, Date() < deadline {
                 if Self.currentURLMatches(target) {
+                    stepEnd = "you reached \(target)"
                     DebugLogger.log("ENGINE", "URL reached '\(target)' — advancing to step \(index + 2)")
                     await ScreenCapturer.shared.settleAfterAction()
                     guard isRunning, currentStepIndex == index, token == locateToken else { return }
@@ -395,12 +454,17 @@ final class GuidanceEngine: ObservableObject {
     /// contain the domain doesn't false-trigger before the user actually gets there.
     static func currentURLMatches(_ target: String) -> Bool {
         guard !target.isEmpty, let urlStr = AXTreeReader.shared.targetWebURL() else { return false }
+        return urlMatches(urlStr, target: target)
+    }
+
+    /// `target` is already normalised by `normalizeURLMatch`.
+    static func urlMatches(_ urlStr: String, target: String) -> Bool {
         let targetHost = target.split(separator: "/").first.map(String.init) ?? target
-        if let comps = URLComponents(string: urlStr), let host = comps.host?.lowercased() {
+        if let host = URLComponents(string: urlStr)?.host?.lowercased(), !host.isEmpty {
             let h = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-            if h == targetHost || h.hasSuffix("." + targetHost) { return true }
+            return h == targetHost || h.hasSuffix("." + targetHost)
         }
-        // Fallback for odd URL strings: substring on the host portion only.
+        // No parseable host (e.g. "leetcode.com/problems" with no scheme): substring fallback.
         return urlStr.lowercased().contains(targetHost)
     }
 
@@ -436,6 +500,7 @@ final class GuidanceEngine: ObservableObject {
         state = .showing
 
         DebugLogger.log("LAUNCH", "auto-opening '\(launch.displayName)' (no Dock dot)")
+        stepEnd = "Zap opened \(launch.displayName)"
         let spoken = AppLauncher.open(launch)
         Speaker.shared.speak(spoken)
         statusMessage = spoken
@@ -459,8 +524,7 @@ final class GuidanceEngine: ObservableObject {
                         "return", "enter", "spacebar", "space", "spotlight", "escape", " esc", "tab"]
         guard keyWords.contains(where: { text.contains($0) }) else { return nil }
 
-        let hasModifier = ["command", "cmd", "⌘", "control", "ctrl", "⌃",
-                           "option", "opt", "⌥", "shift", "⇧"].contains { text.contains($0) }
+        let hasModifier = !Self.modifierFlags(in: text).isEmpty
 
         let key: String?
         if hasModifier, Self.letterAfterModifier(in: text) != nil {
@@ -514,7 +578,7 @@ final class GuidanceEngine: ObservableObject {
         case .key:
             // A "press this key/combo" step. Detect the EXACT combo (incl. system
             // shortcuts like ⌘Space) and advance the instant the user presses it.
-            if let combo = keyComboForStep(step) {
+            if let combo = Self.keyComboForStep(step) {
                 statusMessage = "Step \(currentStepIndex + 1) of \(steps.count) — press \(comboDisplayName(combo)) (or Next)"
                 installKeyComboAdvance(forStep: currentStepIndex, combo: combo)
             } else {
@@ -539,6 +603,7 @@ final class GuidanceEngine: ObservableObject {
                       !self.clickIsOnZapUI(axPoint) else { return }
                 self.removeClickMonitor()
                 DebugLogger.log("ENGINE", "any-click sensed → advancing step \(stepIndex + 1) after \(bufferSeconds)s buffer")
+                self.stepEnd = "you clicked your choice"
                 self.snapshotWindows()
                 OverlayWindowController.shared.hideDot()
                 try? await Task.sleep(nanoseconds: UInt64(bufferSeconds * 1_000_000_000))
@@ -586,9 +651,11 @@ final class GuidanceEngine: ObservableObject {
                     if step.targetType == .icon || step.targetLabel.isEmpty {
                         self.learnIconPixels(at: axPoint, step: step, element: element)
                     }
+                    self.harvestGround(step: step, box: nil, point: axPoint, source: "user")
                 }
 
                 DebugLogger.log("ENGINE", "describe: click sensed → advancing step \(stepIndex + 1) after \(bufferSeconds)s buffer")
+                self.stepEnd = "you found it and clicked it yourself"
                 self.snapshotWindows()
                 OverlayWindowController.shared.hideDot()
                 try? await Task.sleep(nanoseconds: UInt64(bufferSeconds * 1_000_000_000))
@@ -618,6 +685,7 @@ final class GuidanceEngine: ObservableObject {
             guard self.isRunning, self.state == .showing,
                   self.currentStepIndex == stepIndex, token == self.locateToken else { return }
             DebugLogger.log("ENGINE", "auto-advance firing → step \(stepIndex + 2)")
+            self.stepEnd = "continued on its own"
             OverlayWindowController.shared.hideDot()
             await self.executeStep(index: stepIndex + 1)
         }
@@ -638,6 +706,8 @@ final class GuidanceEngine: ObservableObject {
     private func locateAndShow(step: Step) async {
         locateToken += 1
         let token = locateToken
+        stopBoxWatch()
+        DebugLogger.lastHitLayer = ""
         removeClickMonitor()
         currentTargetAX = nil
         pendingReveal = nil
@@ -770,6 +840,7 @@ final class GuidanceEngine: ObservableObject {
             // it would turn it back OFF. Skip straight to the next step.
             if let el = resolution.axElement, stepIsAlreadySatisfied(step, element: el) {
                 DebugLogger.log("ENGINE", "step \(currentStepIndex + 1) already satisfied (toggle on) — skipping without clicking")
+                stepEnd = "already done, skipped"
                 Speaker.shared.speak("That's already open, moving on.")
                 let next = currentStepIndex + 1
                 try? await Task.sleep(nanoseconds: 500_000_000)
@@ -783,9 +854,8 @@ final class GuidanceEngine: ObservableObject {
             // badges on all of them and let the user click the right one (or
             // auto-resolve if the user already picked for this step before).
             if !resolution.alternates.isEmpty {
-                await PickMemory.shared.prefetch(app: TargetAppTracker.shared.targetName, stepKey: step.labelCacheKey)
-                guard token == locateToken, isRunning else { return }
-                await presentAmbiguity(step: step, primary: resolution.axPoint, alternates: resolution.alternates)
+                await presentAmbiguity(step: step, primary: resolution.axPoint, alternates: resolution.alternates,
+                                       capture: capture)
                 return
             }
 
@@ -793,6 +863,7 @@ final class GuidanceEngine: ObservableObject {
             // don't point at one specific item — let the user choose any and
             // advance on their click. Detected from the description.
             if isUserChoiceStep(step) {
+                stepLayer = "choice"
                 currentTargetAX = resolution.axPoint
                 presentTargetVisual(resolution)
                 state = .showing
@@ -824,6 +895,7 @@ final class GuidanceEngine: ObservableObject {
     }
 
     private func describeTargetInstead(step: Step) {
+        stepLayer = "describe"
         OverlayWindowController.shared.hideDot()
         // MUST be .showing: the any-click advance monitor only fires in the
         // .showing state, so using .manual here (the old bug) meant the user's
@@ -856,6 +928,7 @@ final class GuidanceEngine: ObservableObject {
     /// click inside the area advances. Coarsely-right + descriptive beats a
     /// confident wrong dot — the goal is to TEACH, and we can't be wrong.
     private func presentApproximateRegion(_ resolution: CoordinateResolver.Resolution, step: Step) {
+        stepLayer = "approximate"
         currentTargetAX = resolution.axPoint
         state = .showing
 
@@ -884,6 +957,7 @@ final class GuidanceEngine: ObservableObject {
         installClickMonitor(target: resolution.axPoint, targetRect: resolution.targetFrame,
                             forStep: currentStepIndex, secondary: false)
         installManualAdvanceHotkey(forStep: currentStepIndex)
+        startBoxWatch(element: nil, frame: nil)
     }
 
     /// In describe mode, ⌃⌥⌘N means "I found it, move on" (as well as its
@@ -894,6 +968,7 @@ final class GuidanceEngine: ObservableObject {
                 guard let self = self, self.isRunning, self.state == .showing,
                       self.currentStepIndex == stepIndex else { return }
                 DebugLogger.log("DESCRIBE", "user pressed ⌃⌥⌘N — advancing from described step \(stepIndex + 1)")
+                self.stepEnd = "you found it and pressed ⌃⌥⌘N"
                 self.removeClickMonitor()
                 self.removeKeyAdvanceMonitor()
                 let next = stepIndex + 1
@@ -936,12 +1011,30 @@ final class GuidanceEngine: ObservableObject {
     /// around it (HeyClicky-style — a clickable AREA beats a bare point);
     /// otherwise the classic pulsing dot.
     private func showTarget(_ resolution: CoordinateResolver.Resolution, step: Step) {
+        // The AX tree also finds controls hidden under a pop-up, an ad, a cookie banner or another
+        // window. Pointing there would have the learner click the thing on top, so ask recovery
+        // (once per step) to plan closing it first.
+        if let element = resolution.axElement, AXTreeReader.shared.isCovered(element, at: resolution.axPoint) {
+            DebugLogger.log("COVER", "step \(currentStepIndex + 1) target is covered at (\(Int(resolution.axPoint.x)),\(Int(resolution.axPoint.y)))")
+            if !coverHandled {
+                coverHandled = true
+                stepLayer = "covered"
+                OverlayWindowController.shared.hideDot()
+                let label = step.targetLabel.isEmpty ? step.elementDescription : step.targetLabel
+                let message = "Something is on top of “\(label)”: a pop-up, ad, cookie banner, dialog or another window. Replan starting with a step to close or dismiss it (its X, Close, Accept, No thanks or Skip), then continue with this step."
+                Task { await self.runVoiceCorrection(stepIndex: self.currentStepIndex, message: message) }
+                return
+            }
+            Speaker.shared.speak("Something may be covering it. Close any pop-up or ad over it first.")
+        }
         currentTargetAX = resolution.axPoint
+        stepLayer = DebugLogger.lastHitLayer.isEmpty ? "located" : DebugLogger.lastHitLayer
         presentTargetVisual(resolution)
         state = .showing
         statusMessage = L10n.step(currentStepIndex + 1, steps.count) + L10n.t("click_highlight")
         installClickMonitor(target: resolution.axPoint, targetRect: highlightableFrame(resolution.targetFrame),
-                            forStep: currentStepIndex, secondary: isSecondaryClickStep(step))
+                            forStep: currentStepIndex, secondary: isSecondaryClickStep(step),
+                            strict: resolution.axElement != nil)
     }
 
     /// Draws the highlight box (when bounds are known and sane) or the dot.
@@ -974,6 +1067,126 @@ final class GuidanceEngine: ObservableObject {
         } else {
             OverlayWindowController.shared.showDot(at: resolution.axPoint, caption: currentInstruction)
         }
+        startBoxWatch(element: resolution.axElement, frame: resolution.targetFrame)
+    }
+
+    // MARK: - Keeping a shown box on its target
+
+    /// The screen is read once per step, so without this a box stays where the screen was when it
+    /// was read. While a box shows: an AX target is followed as it moves (scroll, reflow, resize),
+    /// and re-found when it disappears or something covers it; any other target is re-found once
+    /// the window moves, a dialog or menu opens, or the page scrolls. A switch to another app is
+    /// ignored: the learner is just looking elsewhere.
+    private func startBoxWatch(element: AXUIElement?, frame: CGRect?) {
+        stopBoxWatch()
+        let token = locateToken
+        let stepIndex = currentStepIndex
+        let pid = TargetAppTracker.shared.targetPID
+        let started = Date()
+        // Window place and count, an open dialog or menu. Not the window title: a browser or mail
+        // title changes by itself (unread counts) and would re-find for nothing.
+        func screenState() -> String {
+            let ax = AXTreeReader.shared
+            return "\(String(describing: ax.targetFocusedWindowFrame()))|\(ax.targetWindowList().count)|\(ax.targetFocusedDialogFrame() != nil)|\(ax.targetHasOpenMenu())"
+        }
+        let shownState = screenState()
+        var previousState = shownState
+        var shownFrame = frame
+        var ticks = 0
+        watchPixels = nil
+        Task { await self.screenCheck(token: token, stepIndex: stepIndex) }   // the "as shown" look
+        scrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] _ in
+            Task { @MainActor in self?.lastScrollAt = Date() }
+        }
+        boxWatch = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                guard self.isRunning, self.state == .showing, token == self.locateToken,
+                      stepIndex == self.currentStepIndex else { self.stopBoxWatch(); return }
+                guard TargetAppTracker.shared.targetPID == pid else { return }
+                ticks += 1
+                if ticks % 5 == 0, self.pixelRefinds < 3 {   // every 2.5 s
+                    Task { await self.screenCheck(token: token, stepIndex: stepIndex) }
+                }
+                if let element {
+                    guard let now = AXTreeReader.shared.liveFrame(of: element) else { self.refind("the target is gone"); return }
+                    let centre = CGPoint(x: now.midX, y: now.midY)
+                    if AXTreeReader.shared.isCovered(element, at: centre) { self.refind("something covers the target"); return }
+                    if let old = shownFrame, abs(now.midX - old.midX) + abs(now.midY - old.midY) + abs(now.width - old.width) > 4 {
+                        shownFrame = now
+                        self.followTarget(to: now, stepIndex: stepIndex)
+                    }
+                    return
+                }
+                let scrolled = self.lastScrollAt > started && Date().timeIntervalSince(self.lastScrollAt) > 0.6
+                let state = screenState()
+                // Changed, and the same for two ticks: the window has stopped moving.
+                if scrolled || (state != shownState && state == previousState) {
+                    self.refind(scrolled ? "the page scrolled" : "the window or dialog changed")
+                }
+                previousState = state
+            }
+        }
+    }
+
+    /// Every 2.5 s while a box shows: a fresh screenshot of the target's window (it stays on this
+    /// Mac). A real change there that the AX checks can't see (a new page, a pop-up drawn inside
+    /// it, content that moved) finds the target again. Video or animation would change it every
+    /// time, so at most 3 such re-finds per step.
+    private func screenCheck(token: Int, stepIndex: Int) async {
+        guard let capture = await ScreenCapturer.shared.captureActiveScreen(),
+              isRunning, state == .showing, token == locateToken, stepIndex == currentStepIndex else { return }
+        let screen = ScreenCoordinates.axFrame(of: capture.screen)
+        let window = AXTreeReader.shared.targetFocusedWindowFrame().flatMap { Self.normalized($0, in: screen) }
+        let image = window.flatMap { capture.image.cropNormalized(x: $0.minX, y: $0.minY, w: $0.width, h: $0.height) } ?? capture.image
+        guard let pixels = ScreenCapturer.tinyHash(image) else { return }
+        guard let shown = watchPixels else { watchPixels = pixels; return }
+        guard !ScreenCapturer.framesMatch(shown, pixels) else { return }
+        pixelRefinds += 1
+        refind("the screen changed (\(pixelRefinds)/3)")
+    }
+
+    /// A window's place on its screen as fractions (0–1), or nil when it is mostly off that screen.
+    static func normalized(_ window: CGRect, in screen: CGRect) -> CGRect? {
+        let w = window.intersection(screen)
+        guard !w.isNull, w.width > 40, w.height > 40, screen.width > 0, screen.height > 0 else { return nil }
+        return CGRect(x: (w.minX - screen.minX) / screen.width, y: (w.minY - screen.minY) / screen.height,
+                      width: w.width / screen.width, height: w.height / screen.height)
+    }
+
+    private func stopBoxWatch() {
+        boxWatch?.invalidate()
+        boxWatch = nil
+        if let monitor = scrollMonitor { NSEvent.removeMonitor(monitor) }
+        scrollMonitor = nil
+    }
+
+    /// The AX target moved: move the box and the click area with it.
+    private func followTarget(to frame: CGRect, stepIndex: Int) {
+        guard steps.indices.contains(stepIndex) else { return }
+        let centre = CGPoint(x: frame.midX, y: frame.midY)
+        currentTargetAX = centre
+        if let box = highlightableFrame(frame) {
+            OverlayWindowController.shared.showHighlight(axRect: box, caption: currentInstruction)
+        } else {
+            OverlayWindowController.shared.showDot(at: centre, caption: currentInstruction)
+        }
+        // A "pick any" step keeps its any-click advance; only a pointed-at target moves its click area.
+        guard stepLayer != "choice" else { return }
+        installClickMonitor(target: centre, targetRect: highlightableFrame(frame), forStep: stepIndex,
+                            secondary: isSecondaryClickStep(steps[stepIndex]), strict: true)
+    }
+
+    /// The shown box went stale: hide it and find the step's target again on the screen as it is
+    /// now, without reading the instruction out again.
+    private func refind(_ why: String) {
+        stopBoxWatch()
+        guard isRunning, steps.indices.contains(currentStepIndex) else { return }
+        DebugLogger.log("WATCH", "\(why) — finding step \(currentStepIndex + 1) again")
+        OverlayWindowController.shared.hideDot()
+        removeClickMonitor()
+        let step = keystrokeRerouted(steps[currentStepIndex]) ?? steps[currentStepIndex]
+        Task { await self.locateAndShow(step: step) }
     }
 
     /// A frame is highlightable when it looks like a CONTROL, not a container.
@@ -993,9 +1206,12 @@ final class GuidanceEngine: ObservableObject {
 
     /// Shows numbered badges over every confident match; the user's click on
     /// any of them completes the step.
-    private func presentAmbiguity(step: Step, primary: CGPoint, alternates: [CGPoint]) async {
+    private func presentAmbiguity(step: Step, primary: CGPoint, alternates: [CGPoint],
+                                  capture: ScreenCapturer.Capture) async {
         let all = [primary] + alternates
         state = .showing
+        stepLayer = "pick"
+        defer { startBoxWatch(element: nil, frame: nil) }
 
         // LEARNED PICK: if the user already chose among these look-alikes on a
         // previous run, don't ask again — point at the candidate nearest where
@@ -1022,8 +1238,8 @@ final class GuidanceEngine: ObservableObject {
         // on any miss.
         if all.count >= 2 {
             let token = locateToken
-            if let capture = await ScreenCapturer.shared.captureActiveScreen(),
-               let annotated = CandidateStamp.stamp(points: all, on: capture.image, screen: capture.screen) {
+            // Badges go on the screenshot the candidate points came from, not a newer one.
+            if let annotated = CandidateStamp.stamp(points: all, on: capture.image, screen: capture.screen) {
                 let target = step.targetLabel.isEmpty ? step.elementDescription : step.targetLabel
                 let id = await GuideClient.shared.pickElement(
                     imageBase64: annotated, target: target,
@@ -1072,6 +1288,7 @@ final class GuidanceEngine: ObservableObject {
                                                stepKey: stepKey, axPoint: hit, window: win)
                 }
                 DebugLogger.log("ENGINE", "ambiguity resolved by user click at (\(Int(hit.x)),\(Int(hit.y))) → advancing (remembered)")
+                self.stepEnd = "you clicked one of the matches"
                 self.advanceAfterClick(stepIndex: stepIndex)
             }
         }
@@ -1081,6 +1298,14 @@ final class GuidanceEngine: ObservableObject {
     /// element label (then we retry OCR/AX) or replan all remaining steps.
     /// Returns true if it handled the step (showed a dot or replanned).
     private func attemptRecovery(step: Step, capture: ScreenCapturer.Capture, token: Int, userMessage: String = "") async -> Bool {
+        // A step that keeps failing hands over instead of spending a screenshot call each time.
+        // What the learner says or types is always heard.
+        if userMessage.isEmpty, stepRecoveries >= GuideConfig.maxRecoveriesPerStep {
+            DebugLogger.log("GUARD", "recovery cap (\(GuideConfig.maxRecoveriesPerStep)) reached on step \(currentStepIndex + 1) — handing over")
+            return false
+        }
+        stepRecoveries += 1
+        runRecoveries += 1
         state = .locating
         statusMessage = userMessage.isEmpty ? "Let me take a closer look..." : "Got it — let me fix that..."
         let spinnerPoint = ScreenCoordinates.cocoaToAX(NSEvent.mouseLocation)
@@ -1156,8 +1381,12 @@ final class GuidanceEngine: ObservableObject {
             DebugLogger.log("ENGINE", "recover label '\(relabel)' looks like OCR garbage — demoting to description-only hint")
         }
         if !relabel.isEmpty {
+            // The model took seconds; find the relabelled target on the screen as it is now.
+            let fresh = await ScreenCapturer.shared.captureActiveScreen() ?? capture
+            guard token == locateToken, isRunning else { return true }
+            lastStepCapture = fresh
             let retry = await CoordinateResolver.shared.resolve(
-                capture: capture,
+                capture: fresh,
                 targetLabel: relabelIsClean ? relabel : "",
                 elementDescription: relabel,
                 stepInstruction: step.instruction,
@@ -1190,9 +1419,8 @@ final class GuidanceEngine: ObservableObject {
                     return true
                 }
                 if !retry.alternates.isEmpty {
-                    await PickMemory.shared.prefetch(app: TargetAppTracker.shared.targetName, stepKey: step.labelCacheKey)
-                    guard token == locateToken, isRunning else { return true }
-                    await presentAmbiguity(step: step, primary: retry.axPoint, alternates: retry.alternates)
+                    await presentAmbiguity(step: step, primary: retry.axPoint, alternates: retry.alternates,
+                                           capture: fresh)
                     return true
                 }
                 showTarget(retry, step: step)
@@ -1314,6 +1542,7 @@ final class GuidanceEngine: ObservableObject {
 
     /// Replaces steps from `index` onward with a fresh plan, re-indexing them.
     private func replacePlan(from index: Int, with newSteps: [Step]) {
+        runLog.append("↻ Zap re-planned from step \(index + 1): \(newSteps.count) new step\(newSteps.count == 1 ? "" : "s")")
         let head = Array(steps.prefix(index))
         let renumbered = newSteps.enumerated().map { offset, s in
             Step(
@@ -1351,14 +1580,25 @@ final class GuidanceEngine: ObservableObject {
     private func reportFinished() {
         guard !taskName.isEmpty, !steps.isEmpty else { return }
         LearnerProgress.recordCompletion(of: taskName)
-        NotificationCenter.default.post(name: .zapGuideFinished, object: nil, userInfo: [
-            "task": taskName, "app": planAppName.isEmpty ? TargetAppTracker.shared.targetName : planAppName,
-            "steps": steps.map(\.instruction), "fade": fade.rawValue,
-            "helped": fade != .tryFirst || helpShown,
-        ])
+        var info = historyInfo
+        info["fade"] = fade.rawValue
+        info["helped"] = fade != .tryFirst || helpShown
+        NotificationCenter.default.post(name: .zapGuideFinished, object: nil, userInfo: info)
+    }
+
+    /// What History keeps of this run: the task, its steps, what was done at each, and how it ended.
+    private var historyInfo: [String: Any] {
+        ["task": taskName, "app": planAppName.isEmpty ? TargetAppTracker.shared.targetName : planAppName,
+         "steps": steps.map(\.instruction), "log": runLog, "outcome": runOutcome]
     }
 
     private func onTaskComplete() async {
+        endRun("finished")
+        stopBoxWatch()
+        if EvalHarvest.isOn, let context = GuideClient.shared.lastPlanContext, context.task == taskName {
+            EvalHarvest.savePlan(task: taskName, app: planAppName, screenContext: context.screenContext,
+                                 expect: steps.map(\.targetLabel).filter { !$0.isEmpty })
+        }
         state = .complete
         OverlayWindowController.shared.hideDot()
         // The notch's Done card is the one ending; no second "All done" caption here.
@@ -1424,6 +1664,8 @@ final class GuidanceEngine: ObservableObject {
         if step.targetType == .icon || step.targetLabel.isEmpty {
             learnIconPixels(at: clickAX, step: step, element: element)
         }
+        harvestGround(step: step, box: nil, point: clickAX, source: "user")
+        stepEnd = "you clicked it yourself and confirmed with ⌃⌥⌘N"
         currentTargetAX = clickAX
         advanceAfterClick(stepIndex: stepIndex)
     }
@@ -1489,7 +1731,7 @@ final class GuidanceEngine: ObservableObject {
             relocate(); return
         }
 
-        DebugLogger.log("VOICE", "correction='\(message)' at step \(currentStepIndex)")
+        DebugLogger.log("VOICE", "correction (\(message.count) chars) at step \(currentStepIndex)")
         let idx = currentStepIndex
         OverlayWindowController.shared.hideDot()
         Task { await runVoiceCorrection(stepIndex: idx, message: message) }
@@ -1538,18 +1780,20 @@ final class GuidanceEngine: ObservableObject {
     /// on/near the dot advances. For a right-click ("Control-click") step, a
     /// right-click (or control-click) ANYWHERE advances — the user shouldn't have
     /// to also left-click the dot.
-    private func installClickMonitor(target: CGPoint, targetRect: CGRect? = nil, forStep stepIndex: Int, secondary: Bool) {
+    /// `strict`: the target is an AX element with exact bounds, so only a click on it counts.
+    private func installClickMonitor(target: CGPoint, targetRect: CGRect? = nil, forStep stepIndex: Int,
+                                     secondary: Bool, strict: Bool = false) {
         removeClickMonitor()
         clickObserverId = KeyEventTap.shared.addClickObserver { [weak self] axPoint, isRight in
             Task { @MainActor in
                 self?.handleGlobalClick(atAX: axPoint, target: target, targetRect: targetRect,
-                                        stepIndex: stepIndex, secondary: secondary, isRight: isRight)
+                                        stepIndex: stepIndex, secondary: secondary, isRight: isRight, strict: strict)
             }
         }
     }
 
     private func handleGlobalClick(atAX clickAX: CGPoint, target: CGPoint, targetRect: CGRect?,
-                                   stepIndex: Int, secondary: Bool, isRight: Bool) {
+                                   stepIndex: Int, secondary: Bool, isRight: Bool, strict: Bool = false) {
         guard isRunning, state == .showing, currentStepIndex == stepIndex else { return }
         guard !clickIsOnZapUI(clickAX) else { return }
 
@@ -1567,7 +1811,10 @@ final class GuidanceEngine: ObservableObject {
         // included: the previous code required a right-click for "secondary"
         // steps and so a normal left-click on the dot never advanced them.
         let insideRect = targetRect.map { $0.insetBy(dx: -12, dy: -12).contains(clickAX) } ?? false
-        let onSpot = insideRect || dist <= clickToleranceAX
+        // An AX element has exact bounds: the 60 pt radius around its centre would also accept the
+        // button next to it, so for those only a click on the element (plus 12 pt) counts.
+        let exact = strict && targetRect != nil
+        let onSpot = exact ? insideRect : (insideRect || dist <= clickToleranceAX)
         // A target the request names ("Sai") is checked by name: only a click on the spot that shows
         // the name is trusted; on the spot without it, or the name elsewhere, the next screen is checked.
         let named = steps.indices.contains(stepIndex) ? steps[stepIndex].namedItem(in: taskName) : nil
@@ -1589,6 +1836,12 @@ final class GuidanceEngine: ObservableObject {
                     DebugLogger.log("CACHE", "click label not harvestable (role=\(el.role), text='\((el.title.isEmpty ? el.description : el.title).prefix(24))') — not caching")
                 }
             }
+            if exact, onSpot, stepIndex < steps.count {
+                harvestGround(step: steps[stepIndex], box: targetRect, point: nil, source: "ax")
+            }
+            let shown = el.map { $0.title.isEmpty ? $0.description : $0.title } ?? ""
+            let name = shown.isEmpty ? (steps.indices.contains(stepIndex) ? steps[stepIndex].targetLabel : "") : shown
+            stepEnd = name.isEmpty ? "you clicked it" : "you clicked “\(name.prefix(60))”"
             let trusted = onSpot && showsName
             if let named { DebugLogger.log("VERIFY", "named '\(named)' \(trusted ? "confirmed under the click" : "not confirmed by the click — checking the next screen")") }
             advanceAfterClick(stepIndex: stepIndex, checkName: trusted ? nil : named)
@@ -1599,6 +1852,7 @@ final class GuidanceEngine: ObservableObject {
         // opens a context menu away from the dot) — an extra path, not the only one.
         if secondary && isRight {
             DebugLogger.log("ENGINE", "right-click detected → advancing step \(stepIndex + 1)")
+            stepEnd = "you right-clicked"
             advanceAfterClick(stepIndex: stepIndex)
             return
         }
@@ -1624,6 +1878,7 @@ final class GuidanceEngine: ObservableObject {
     /// A click off the current target. Every second one in a row opens the panel with where the
     /// target is, in words, "Show me again" and the field to say what's wrong.
     private func noteMiss(stepIndex: Int) {
+        stepWrongClicks += 1
         guard misses.miss(), steps.indices.contains(stepIndex) else { return }
         let line = "That's not it. " + whereToLook(steps[stepIndex])
         helpLine = line
@@ -1731,6 +1986,7 @@ final class GuidanceEngine: ObservableObject {
             // click on a text blob / row must not poison the label cache.
             let label = Self.harvestableLabel(from: element)
             DebugLogger.log("CORRECT", "user's click WORKED — learning '\(label ?? "(no cacheable label; pixels only)")' as the real target for step \(stepIndex + 1)")
+            self.stepEnd = "you clicked “\(label ?? "something else")” yourself, not where Zap pointed"
 
             // 1. Label cache: next run of this step resolves to the user's
             //    element via AX and skips vision entirely.
@@ -1746,10 +2002,73 @@ final class GuidanceEngine: ObservableObject {
             if step.targetType == .icon || step.targetLabel.isEmpty {
                 self.learnIconPixels(at: clickAX, step: step, element: element)
             }
+            self.harvestGround(step: step, box: nil, point: clickAX, source: "user")
             // 2. The user completed the step their own way — advance.
             self.currentTargetAX = clickAX
             self.advanceAfterClick(stepIndex: stepIndex)
         }
+    }
+
+    // MARK: - Events and eval harvest
+
+    /// When the guide moves past the shown step, logs how it went; when a different step comes up,
+    /// starts its counts afresh (a re-locate of the same step keeps them, so caps hold).
+    private func noteStepOutcome(advancingTo index: Int) {
+        if index > currentStepIndex, !stepLayer.isEmpty, steps.indices.contains(currentStepIndex) {
+            runLog.append(Self.logLine(currentStepIndex + 1, steps[currentStepIndex].instruction, how: stepEnd,
+                                       wrongClicks: stepWrongClicks, rechecks: stepRecoveries))
+            DebugLogger.event("step", ["step": currentStepIndex + 1, "of": steps.count,
+                                       "app": TargetAppTracker.shared.targetName, "layer": stepLayer,
+                                       "firstClick": stepWrongClicks == 0, "wrongClicks": stepWrongClicks,
+                                       "recoveries": stepRecoveries])
+        }
+        if index != countedStep {
+            countedStep = index
+            stepRecoveries = 0
+            stepWrongClicks = 0
+            stepLayer = ""
+            stepEnd = ""
+            coverHandled = false
+            pixelRefinds = 0
+        }
+    }
+
+    /// One History line: "2. Click File → you clicked “File” (after 1 wrong click)".
+    static func logLine(_ n: Int, _ instruction: String, how: String, wrongClicks: Int, rechecks: Int) -> String {
+        var line = "\(n). \(instruction) → \(how.isEmpty ? "done" : how)"
+        if wrongClicks > 0 { line += " (after \(wrongClicks) wrong click\(wrongClicks == 1 ? "" : "s"))" }
+        if rechecks > 0 { line += " (Zap re-checked the screen \(rechecks)×)" }
+        return line
+    }
+
+    static func duration(_ seconds: TimeInterval) -> String {
+        seconds < 60 ? "\(Int(seconds)) s" : "\(Int(seconds) / 60) min \(Int(seconds) % 60) s"
+    }
+
+    /// Logs the run's outcome and lifts its model-call budget.
+    private func endRun(_ outcome: String) {
+        let took = Self.duration(Date().timeIntervalSince(runStarted))
+        if outcome == "finished" {
+            runOutcome = "Finished all \(steps.count) steps in \(took)."
+        } else {
+            if steps.indices.contains(currentStepIndex) {
+                runLog.append("\(currentStepIndex + 1). \(steps[currentStepIndex].instruction) → stopped here")
+            }
+            runOutcome = "Stopped at step \(currentStepIndex + 1) of \(steps.count) after \(took)."
+        }
+        DebugLogger.event("task", ["outcome": outcome, "steps": steps.count, "reached": currentStepIndex + 1,
+                                   "recoveries": runRecoveries, "seconds": Int(Date().timeIntervalSince(runStarted)),
+                                   "app": planAppName, "fade": "\(fade)"])
+        ModelClient.callBudget = nil
+        DebugLogger.runID = ""
+    }
+
+    /// Eval harvest (opt-in): this step's screenshot with where the target really was.
+    private func harvestGround(step: Step, box: CGRect?, point: CGPoint?, source: String) {
+        guard EvalHarvest.isOn, let capture = lastStepCapture else { return }
+        EvalHarvest.saveGround(capture: capture, label: step.targetLabel, instruction: step.instruction,
+                               description: step.elementDescription, targetType: step.targetType.rawValue,
+                               app: TargetAppTracker.shared.targetName, axBox: box, axPoint: point, source: source)
     }
 
     /// Crop the icon the user just clicked out of the step's BEFORE screenshot
@@ -1773,6 +2092,7 @@ final class GuidanceEngine: ObservableObject {
     /// a short settle (lets the next screen/dialog open before we screenshot).
     /// `checkName`: the named item the click should have opened but did not visibly show.
     private func advanceAfterClick(stepIndex: Int, checkName: String? = nil) {
+        stopBoxWatch()
         removeClickMonitor()
         clearHelp()
         // Snapshot the app's windows NOW — anything that appears between this
@@ -1860,6 +2180,7 @@ final class GuidanceEngine: ObservableObject {
                 guard let self = self, self.isRunning, self.state == .showing,
                       self.currentStepIndex == stepIndex else { return }
                 DebugLogger.log("ENGINE", "key combo pressed → advancing step \(stepIndex + 1)")
+                self.stepEnd = "you pressed \(self.comboDisplayName(combo))"
                 self.advanceAfterKey(stepIndex: stepIndex)
             }
         }
@@ -1868,13 +2189,9 @@ final class GuidanceEngine: ObservableObject {
     /// Parses a `.key` step into the keycode + modifier flags to listen for.
     /// Reads modifiers from the instruction text and the main key from `step.key`
     /// (or the text). Returns nil if no key could be determined.
-    private func keyComboForStep(_ step: Step) -> (keyCode: CGKeyCode, flags: CGEventFlags)? {
+    static func keyComboForStep(_ step: Step) -> (keyCode: CGKeyCode, flags: CGEventFlags)? {
         let text = "\(step.instruction) \(step.elementDescription) \(step.targetLabel)".lowercased()
-        var flags: CGEventFlags = []
-        if text.contains("command") || text.contains("cmd") || text.contains("⌘") { flags.insert(.maskCommand) }
-        if text.contains("option") || text.contains("opt") || text.contains("⌥") || text.contains(" alt") { flags.insert(.maskAlternate) }
-        if text.contains("control") || text.contains("ctrl") || text.contains("⌃") { flags.insert(.maskControl) }
-        if text.contains("shift") || text.contains("⇧") { flags.insert(.maskShift) }
+        let flags = modifierFlags(in: text)
 
         // Main key: prefer the explicit `key` field, then a modifier+letter
         // combo (e.g. "Command + S"), then named keys in the text. The combo
@@ -1889,7 +2206,7 @@ final class GuidanceEngine: ObservableObject {
         if text.contains("backspace") || text.contains("delete") { return (51, flags) }
         if text.contains("spotlight") || text.contains("space") { return (49, flags) }
         if text.contains("return") || text.contains("enter") { return (36, flags) }
-        if text.contains("escape") || text.contains(" esc") { return (53, flags) }
+        if text.contains("escape") || text.range(of: #"\besc\b"#, options: .regularExpression) != nil { return (53, flags) }
         if text.contains("tab") { return (48, flags) }
         // Number after a modifier — e.g. screenshot shortcuts ⌘⇧3 / ⌘⇧4 / ⌘⇧5.
         if !flags.isEmpty, let code = Self.numberKeyCode(in: text) { return (code, flags) }
@@ -1897,6 +2214,20 @@ final class GuidanceEngine: ObservableObject {
             return (code, flags)
         }
         return nil
+    }
+
+    /// Modifiers named in lowercased step text. Words match whole ("Options",
+    /// "shifted", "alternatively" are not modifiers) and "Control Centre" is the
+    /// app, not the key; KeyEventTap needs the exact modifiers, so a false one
+    /// leaves the step waiting for a combo the user was never told to press.
+    private static func modifierFlags(in text: String) -> CGEventFlags {
+        func has(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+        var flags: CGEventFlags = []
+        if has(#"\b(command|cmd)\b|⌘"#) { flags.insert(.maskCommand) }
+        if has(#"\b(option|opt|alt)\b|⌥"#) { flags.insert(.maskAlternate) }
+        if has(#"\b(control|ctrl)\b(?!\s+cent(re|er)\b)|⌃"#) { flags.insert(.maskControl) }
+        if has(#"\bshift\b|⇧"#) { flags.insert(.maskShift) }
+        return flags
     }
 
     /// Maps a named key string to its US-ANSI keycode.
@@ -2015,6 +2346,7 @@ final class GuidanceEngine: ObservableObject {
             let returnOrTab: Set<UInt16> = [36, 76, 48]
             guard isPrintable || returnOrTab.contains(code) else { return }
             DebugLogger.log("ENGINE", "first keystroke on type step → advancing step \(stepIndex + 1)")
+            stepEnd = "you typed it"
             advanceAfterKey(stepIndex: stepIndex)
             return
         }
@@ -2029,6 +2361,7 @@ final class GuidanceEngine: ObservableObject {
         default: commit = [36, 76] // Return and keypad Enter
         }
         guard commit.contains(code) else { return }
+        stepEnd = "you pressed \(step.key?.capitalized ?? "Return")"
         advanceAfterKey(stepIndex: stepIndex)
     }
 

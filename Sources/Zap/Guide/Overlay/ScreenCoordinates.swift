@@ -47,6 +47,11 @@ enum ScreenCoordinates {
         CGRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
     }
 
+    /// A screen's frame in AX/Quartz coordinates (top-left origin of the primary display).
+    static func axFrame(of screen: NSScreen) -> CGRect {
+        axRect(screen.frame, primaryHeight: primaryHeight)
+    }
+
     /// Clamps an AX point to the union of all displays (AX space).
     static func clampToScreens(_ p: CGPoint) -> CGPoint {
         let b = axGlobalBounds

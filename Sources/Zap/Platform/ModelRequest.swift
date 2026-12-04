@@ -82,7 +82,28 @@ struct ModelRequest {
         return s
     }
 
-    // MARK: OpenAI-compatible (OpenAI, Groq, Ollama, any local server)
+    // MARK: Ollama (its own /api/chat)
+
+    /// Context window asked of Ollama: the planner's system prompt alone is ~9K tokens, and a
+    /// screenshot adds ~3.5K. Ollama's default window is smaller, and its OpenAI-compatible
+    /// endpoint ignores any context size sent, so every plan failed there.
+    static let ollamaContext = 16_384
+
+    func ollamaBody(model: String, job: ModelJob, includeOptional: Bool = true) -> [String: Any] {
+        var user: [String: Any] = ["role": "user", "content": prompt]
+        if !images.isEmpty { user["images"] = images.map(\.base64) }
+        var messages: [[String: Any]] = []
+        if let system { messages.append(["role": "system", "content": system]) }
+        messages.append(user)
+        var body: [String: Any] = ["model": model, "messages": messages, "stream": false,
+                                   "options": ["num_ctx": Self.ollamaContext, "num_predict": job.maxOutputTokens]]
+        if let schema { body["format"] = schema } else if json { body["format"] = "json" }
+        // Local Qwen thinks for a long time on a laptop; a step should not wait for it.
+        if includeOptional { body["think"] = false }
+        return body
+    }
+
+    // MARK: OpenAI-compatible (OpenAI, Groq, any local server)
 
     func chatBody(model: String, job: ModelJob, provider: LLMBackend, includeOptional: Bool = true) -> [String: Any] {
         var parts: [[String: Any]] = [["type": "text", "text": prompt]]
@@ -94,7 +115,9 @@ struct ModelRequest {
         var messages: [[String: Any]] = []
         if let system { messages.append(["role": "system", "content": system]) }
         messages.append(["role": "user", "content": parts])
-        var body: [String: Any] = ["model": model, "messages": messages, "max_completion_tokens": job.maxOutputTokens]
+        // Local servers (llama.cpp, LM Studio) ignore max_completion_tokens and run uncapped; they honour max_tokens.
+        let capField = provider == .customLocal ? "max_tokens" : "max_completion_tokens"
+        var body: [String: Any] = ["model": model, "messages": messages, capField: job.maxOutputTokens]
         if includeOptional {
             if let schema {
                 body["response_format"] = ["type": "json_schema", "json_schema": ["name": "reply", "schema": schema]]
@@ -103,8 +126,6 @@ struct ModelRequest {
             }
             switch provider {
             case .openAI: body["reasoning_effort"] = job.effort
-            // Local Qwen thinks for a long time on a laptop; a step should not wait for it.
-            case .ollama: body["reasoning_effort"] = "none"
             default: break
             }
         }
@@ -130,7 +151,9 @@ struct ModelRequest {
                 .filter { $0["type"] as? String == "text" }
                 .compactMap { $0["text"] as? String }
                 .joined()
-        case .openAI, .groq, .ollama, .customLocal:
+        case .ollama:
+            text = ((root["message"] as? [String: Any])?["content"] as? String) ?? ""
+        case .openAI, .groq, .customLocal:
             let message = (root["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]
             if let s = message?["content"] as? String {
                 text = s
@@ -140,6 +163,26 @@ struct ModelRequest {
         }
         let reply = withoutThinkTags(text).trimmingCharacters(in: .whitespacesAndNewlines)
         return reply.isEmpty ? nil : reply
+    }
+
+    /// Billed tokens of a reply: input, and output including thinking. Nil when the server sent none.
+    static func usage(from data: Data, provider: LLMBackend) -> (input: Int, output: Int)? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        switch provider {
+        case .gemini:
+            guard let u = root["usageMetadata"] as? [String: Any] else { return nil }
+            return ((u["promptTokenCount"] as? Int) ?? 0,
+                    ((u["candidatesTokenCount"] as? Int) ?? 0) + ((u["thoughtsTokenCount"] as? Int) ?? 0))
+        case .anthropic:
+            guard let u = root["usage"] as? [String: Any] else { return nil }
+            return ((u["input_tokens"] as? Int) ?? 0, (u["output_tokens"] as? Int) ?? 0)
+        case .ollama:
+            guard let input = root["prompt_eval_count"] as? Int else { return nil }
+            return (input, (root["eval_count"] as? Int) ?? 0)
+        case .openAI, .groq, .customLocal:
+            guard let u = root["usage"] as? [String: Any] else { return nil }
+            return ((u["prompt_tokens"] as? Int) ?? 0, (u["completion_tokens"] as? Int) ?? 0)
+        }
     }
 
     /// Local reasoning models can put their thinking inline in `<think>` tags.

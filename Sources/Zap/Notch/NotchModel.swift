@@ -28,6 +28,9 @@ final class NotchModel: ObservableObject {
         NotificationCenter.default.addObserver(forName: .zapGuideFinished, object: nil, queue: .main) { [weak self] note in
             MainActor.assumeIsolated { self?.recordGuide(note, finished: true) }
         }
+        NotificationCenter.default.addObserver(forName: .zapGuideStopped, object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated { self?.recordGuide(note, finished: false) }
+        }
         // History and Recent read the store through this model, so its changes must redraw them.
         historyChanges = session.store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
@@ -44,7 +47,8 @@ final class NotchModel: ObservableObject {
         guideOrigin = nil
         session.store.recordGuide(task: task, app: (info["app"] as? String) ?? "", steps: steps, from: origin,
                                   tested: finished && (info["fade"] as? String) == GuideFade.tryFirst.rawValue,
-                                  helped: (info["helped"] as? Bool) ?? true, finished: finished)
+                                  helped: (info["helped"] as? Bool) ?? true, finished: finished,
+                                  log: info["log"] as? [String], outcome: info["outcome"] as? String)
     }
 
     /// A line Zap once put in an overhead banner, now shown in the notch.
@@ -83,6 +87,8 @@ final class NotchModel: ObservableObject {
             return
         }
         page = .home
+        // The answer to Zap's question ("Which app?") completes that request; it is not a new one.
+        if let answered = GuideModule.answeringPending(line) { return await guide(answered) }
         switch RequestKind.classify(line) {
         case .task: await guide(line)
         case .ask: await ask(line)
@@ -96,6 +102,8 @@ final class NotchModel: ObservableObject {
     }
 
     func guide(_ task: String) async {
+        // A typed and a spoken task can both arrive mid-plan; a second plan call costs money and replaces the first.
+        guard !planning else { return NSLog("[Zap] guide: already planning, ignoring “%@”", task) }
         let answer = session.recordID
         session.reset()
         planning = true

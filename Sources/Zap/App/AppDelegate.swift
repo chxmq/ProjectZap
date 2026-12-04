@@ -8,6 +8,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // AX calls and the key event tap share the main thread; set on the system-wide
+        // element this is the global AX timeout (default ~6 s), so a hung app cannot stall all input.
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5)
         GuideModule.start()
         // Load Kokoro now so the first line is not read by the Apple voice while it loads.
         if OverlayPreferences.speak, OverlayPreferences.useKokoro() { KokoroVoice.shared.prepare() }

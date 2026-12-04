@@ -112,6 +112,9 @@ swift test
 - Speech is turned into text by Apple Speech, which may use Apple's servers.
 - History stays on this Mac in `~/Library/Application Support/ZapStudy/`.
 - What the guide learns (plans, labels, clicks, icons, recent sessions) stays on this Mac in `~/Library/Application Support/ZapGuide/`. Run counts are kept in the app's preferences.
+- Zap never sends a password manager's or Keychain Access's screen to a cloud model; a local model (Ollama, Custom) still works there.
+- Cost and accuracy log: each model call (job, model, token counts, time) and each guided step's outcome go to `~/Library/Logs/Zap/events.jsonl` on this Mac. No screen text. `python3 scripts/zap_report.py` reads it.
+- Eval harvest is off unless you turn it on (`defaults write com.zap.app zap.eval.harvest -bool YES`). Then the screenshot of each step you finish is saved with where the target was, in `~/Library/Application Support/ZapEval/fixtures/`, for `EvalTests`. Delete the folder to remove them.
 - API key: debug builds (the default) store it **unencrypted** in a private file, `~/Library/Application Support/ZapDevKeys/keys.json` (owner-only permissions). Release builds store it in the Keychain.
 - Zap runs no server of its own and has no analytics.
 

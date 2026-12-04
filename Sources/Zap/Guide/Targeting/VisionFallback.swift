@@ -49,11 +49,13 @@ final class VisionFallback {
         var sendImage = image
         var cropRect: CGRect? = nil
         var cropNorm: (x: Double, y: Double, w: Double, h: Double)? = nil
-        if let r = cropAXRect, r.width > 40, r.height > 40,
+        // Only the part of the crop this display holds: a window hanging off the edge would
+        // otherwise be mapped back as if the whole rectangle had been sent.
+        let screenAX = ScreenCoordinates.axFrame(of: screen)
+        if let r = cropAXRect?.intersection(screenAX), !r.isNull, r.width > 40, r.height > 40,
            screen.frame.width > 1, screen.frame.height > 1 {
-            let axTop = ScreenCoordinates.primaryHeight - screen.frame.maxY
             let nx = Double((r.minX - screen.frame.minX) / screen.frame.width)
-            let ny = Double((r.minY - axTop) / screen.frame.height)
+            let ny = Double((r.minY - screenAX.minY) / screen.frame.height)
             let nw = Double(r.width / screen.frame.width)
             let nh = Double(r.height / screen.frame.height)
             if let cropped = image.cropNormalized(x: nx, y: ny, w: nw, h: nh) {
@@ -125,40 +127,24 @@ final class VisionFallback {
     /// point. When `crop` is set the bbox is relative to that AX rect (the image
     /// sent to Gemini was cropped to it), so it maps directly into the crop —
     /// which is already AX-global top-left, no Cocoa flip needed.
-    private func bboxToAX(_ bbox: [Double], screen: NSScreen, crop: CGRect? = nil) -> CGPoint? {
+    func bboxToAX(_ bbox: [Double], screen: NSScreen, crop: CGRect? = nil) -> CGPoint? {
         let xMin = bbox[0], yMin = bbox[1], xMax = bbox[2], yMax = bbox[3]
         guard xMin >= 0, yMin >= 0, xMax <= 1000, yMax <= 1000, xMin < xMax, yMin < yMax else {
             print("[VisionFallback] out-of-range bbox: \(bbox)")
             return nil
         }
-        let cx = ((xMin + xMax) / 2.0) / 1000.0
-        let cy = ((yMin + yMax) / 2.0) / 1000.0
-        if let c = crop {
-            return CGPoint(x: c.minX + CGFloat(cx) * c.width, y: c.minY + CGFloat(cy) * c.height)
-        }
-        let frame = screen.frame
-        let cocoaX = frame.minX + CGFloat(cx) * frame.width
-        let cocoaY = frame.maxY - CGFloat(cy) * frame.height // top-left → Cocoa bottom-left
-        return ScreenCoordinates.cocoaToAX(CGPoint(x: cocoaX, y: cocoaY))
+        let r = bboxToAXRect(bbox, screen: screen, crop: crop)
+        return CGPoint(x: r.midX, y: r.midY)
     }
 
-    /// Same mapping as bboxToAX but for the full rect (AX-global, top-left).
-    private func bboxToAXRect(_ bbox: [Double], screen: NSScreen, crop: CGRect? = nil) -> CGRect {
-        if let c = crop {
-            return CGRect(
-                x: c.minX + CGFloat(bbox[0] / 1000.0) * c.width,
-                y: c.minY + CGFloat(bbox[1] / 1000.0) * c.height,
-                width: CGFloat((bbox[2] - bbox[0]) / 1000.0) * c.width,
-                height: CGFloat((bbox[3] - bbox[1]) / 1000.0) * c.height
-            )
-        }
-        let frame = screen.frame
-        let axTop = ScreenCoordinates.primaryHeight - frame.maxY
+    /// The full rect of bboxToAX (AX-global, top-left), inside `crop` or else the whole screen.
+    func bboxToAXRect(_ bbox: [Double], screen: NSScreen, crop: CGRect? = nil) -> CGRect {
+        let c = crop ?? ScreenCoordinates.axFrame(of: screen)
         return CGRect(
-            x: frame.minX + CGFloat(bbox[0] / 1000.0) * frame.width,
-            y: axTop + CGFloat(bbox[1] / 1000.0) * frame.height,
-            width: CGFloat((bbox[2] - bbox[0]) / 1000.0) * frame.width,
-            height: CGFloat((bbox[3] - bbox[1]) / 1000.0) * frame.height
+            x: c.minX + CGFloat(bbox[0] / 1000.0) * c.width,
+            y: c.minY + CGFloat(bbox[1] / 1000.0) * c.height,
+            width: CGFloat((bbox[2] - bbox[0]) / 1000.0) * c.width,
+            height: CGFloat((bbox[3] - bbox[1]) / 1000.0) * c.height
         )
     }
 }

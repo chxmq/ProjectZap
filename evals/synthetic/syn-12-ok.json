@@ -1,0 +1,20 @@
+{
+  "app": "TextEdit",
+  "box": [
+    1520,
+    790,
+    1660,
+    846
+  ],
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click OK to close the alert.",
+  "kind": "ground",
+  "label": "OK",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

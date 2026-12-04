@@ -129,13 +129,12 @@ struct AnswerTutor {
     }
 
     private func send(prompt: String, schema: [String: Any], image: CGImage) async throws -> String {
-        let nsImage = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
-        // 1600 px keeps text legible while staying light on a slow connection.
-        guard let jpeg = await LLMImageEncoding.jpegData(from: nsImage, maxDimension: 1600) else {
+        // 1600 px keeps text legible while staying light on a slow connection; 0.85 keeps small text readable.
+        guard let (base64, _) = ScreenCapturer.compressedJPEGBase64(image, maxWidth: 1600, quality: 0.85) else {
             throw ZapError("Could not encode the screenshot.")
         }
         let request = ModelRequest(system: Self.system, prompt: prompt,
-                                    images: [.init(base64: jpeg.base64EncodedString(), mimeType: "image/jpeg")],
+                                    images: [.init(base64: base64, mimeType: "image/jpeg")],
                                     schema: schema)
         return try await ModelClient.generate(request, job: .answer)
     }

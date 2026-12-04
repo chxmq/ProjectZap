@@ -128,7 +128,6 @@ final class ModelClientTests: XCTestCase {
 
     func testEachChatProviderGetsOnlyTheReasoningSettingItUnderstands() {
         let request = ModelRequest(prompt: "p", json: true)
-        XCTAssertEqual(request.chatBody(model: "qwen3.5:9b", job: .plan, provider: .ollama)["reasoning_effort"] as? String, "none")
         XCTAssertNil(request.chatBody(model: "qwen/qwen3.8-27b", job: .plan, provider: .groq)["reasoning_effort"])
         XCTAssertNil(request.chatBody(model: "m", job: .plan, provider: .customLocal)["reasoning_effort"])
         XCTAssertEqual((request.chatBody(model: "m", job: .plan, provider: .groq)["response_format"] as? [String: String])?["type"], "json_object")
@@ -137,9 +136,74 @@ final class ModelClientTests: XCTestCase {
         XCTAssertNil(bare["reasoning_effort"])
     }
 
+    // MARK: Usage, caps and privacy
+
+    func testUsageIsReadFromEveryReplyShapeWithThinkingCountedAsOutput() throws {
+        let gemini = #"{"usageMetadata": {"promptTokenCount": 1200, "candidatesTokenCount": 80, "thoughtsTokenCount": 300}}"#
+        let claude = #"{"usage": {"input_tokens": 9000, "output_tokens": 450}}"#
+        let chat = #"{"usage": {"prompt_tokens": 3100, "completion_tokens": 64}}"#
+        XCTAssertTrue(try XCTUnwrap(ModelRequest.usage(from: Data(gemini.utf8), provider: .gemini)) == (1200, 380))
+        XCTAssertTrue(try XCTUnwrap(ModelRequest.usage(from: Data(claude.utf8), provider: .anthropic)) == (9000, 450))
+        XCTAssertTrue(try XCTUnwrap(ModelRequest.usage(from: Data(chat.utf8), provider: .customLocal)) == (3100, 64))
+        let ollama = #"{"message": {"content": "ok"}, "prompt_eval_count": 9820, "eval_count": 41}"#
+        XCTAssertTrue(try XCTUnwrap(ModelRequest.usage(from: Data(ollama.utf8), provider: .ollama)) == (9820, 41))
+        XCTAssertNil(ModelRequest.usage(from: Data("{}".utf8), provider: .anthropic))
+    }
+
+    func testLocalServersGetTheOutputCapTheyHonour() {
+        let request = ModelRequest(prompt: "p")
+        let local = request.chatBody(model: "m", job: .ground, provider: .customLocal)
+        XCTAssertEqual(local["max_tokens"] as? Int, ModelJob.ground.maxOutputTokens)
+        XCTAssertNil(local["max_completion_tokens"])
+        XCTAssertEqual(request.chatBody(model: "m", job: .ground, provider: .openAI)["max_completion_tokens"] as? Int,
+                       ModelJob.ground.maxOutputTokens)
+    }
+
+    func testOllamaGetsItsOwnAPIWithAWindowBigEnoughForThePlanner() throws {
+        let request = ModelRequest(system: "sys", prompt: "p", images: [screenshot], json: true)
+        let body = request.ollamaBody(model: "qwen3-vl:8b", job: .plan)
+        let options = try XCTUnwrap(body["options"] as? [String: Int])
+        XCTAssertEqual(options["num_ctx"], ModelRequest.ollamaContext)
+        XCTAssertGreaterThan(ModelRequest.ollamaContext, 12_000, "the planner prompt is ~9K tokens")
+        XCTAssertEqual(options["num_predict"], ModelJob.plan.maxOutputTokens)
+        XCTAssertEqual(body["stream"] as? Bool, false)
+        XCTAssertEqual(body["format"] as? String, "json")
+        XCTAssertEqual(body["think"] as? Bool, false)
+        XCTAssertNil(request.ollamaBody(model: "m", job: .plan, includeOptional: false)["think"])
+        let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
+        XCTAssertEqual(messages.first?["role"] as? String, "system")
+        XCTAssertEqual(messages.last?["images"] as? [String], ["AAAA"])
+        let reply = Data(#"{"message": {"role": "assistant", "content": "<think>hm</think>{\"ok\":1}"}, "done": true}"#.utf8)
+        XCTAssertEqual(ModelRequest.replyText(from: reply, provider: .ollama), #"{"ok":1}"#)
+    }
+
+    func testPasswordManagersNeverGoToACloudModel() {
+        XCTAssertTrue(GuideConfig.blocksCloud(bundleID: "com.1password.1password", onDevice: false))
+        XCTAssertTrue(GuideConfig.blocksCloud(bundleID: "com.apple.Passwords", onDevice: false))
+        XCTAssertTrue(GuideConfig.blocksCloud(bundleID: "com.bitwarden.desktop", onDevice: false))
+        XCTAssertFalse(GuideConfig.blocksCloud(bundleID: "com.apple.Passwords", onDevice: true), "a local model still helps")
+        XCTAssertFalse(GuideConfig.blocksCloud(bundleID: "com.apple.finder", onDevice: false))
+        XCTAssertFalse(GuideConfig.blocksCloud(bundleID: "", onDevice: false))
+    }
+
+    @MainActor
+    func testASpentTaskBudgetStopsModelCallsBeforeTheNetwork() async {
+        let settings = AppSettings.shared
+        let backend = settings.llmBackend
+        settings.llmBackend = .ollama   // no key needed, so the budget is what stops it
+        ModelClient.callBudget = 0
+        defer { ModelClient.callBudget = nil; settings.llmBackend = backend }
+        do {
+            _ = try await ModelClient.generate(ModelRequest(prompt: "p"), job: .pick)
+            XCTFail("a spent budget must not call the model")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("enough times"), error.localizedDescription)
+        }
+    }
+
     func testChatReplyDropsInlineThinking() {
         let reply = Data(#"{"choices":[{"message":{"role":"assistant","content":"<think>hmm\nlet me see</think>\n{\"ok\":1}"}}]}"#.utf8)
-        XCTAssertEqual(ModelRequest.replyText(from: reply, provider: .ollama), #"{"ok":1}"#)
+        XCTAssertEqual(ModelRequest.replyText(from: reply, provider: .customLocal), #"{"ok":1}"#)
         XCTAssertNil(ModelRequest.replyText(from: Data(#"{"choices":[]}"#.utf8), provider: .openAI))
     }
 
@@ -175,7 +239,7 @@ final class ModelClientTests: XCTestCase {
         XCTAssertEqual(route(.anthropic).endpoint(model: "x")?.absoluteString, "https://api.anthropic.com/v1/messages")
         XCTAssertEqual(route(.openAI).endpoint(model: "x")?.absoluteString, "https://api.openai.com/v1/chat/completions")
         XCTAssertEqual(route(.groq).endpoint(model: "x")?.absoluteString, "https://api.groq.com/openai/v1/chat/completions")
-        XCTAssertEqual(route(.ollama).endpoint(model: "x")?.absoluteString, "http://localhost:11434/v1/chat/completions")
+        XCTAssertEqual(route(.ollama).endpoint(model: "x")?.absoluteString, "http://localhost:11434/api/chat")
         XCTAssertEqual(route(.customLocal).endpoint(model: "x")?.absoluteString, "http://localhost:8080/v1/chat/completions")
         XCTAssertFalse(LLMBackend.ollama.needsAPIKey)
         XCTAssertTrue(LLMBackend.anthropic.needsAPIKey)

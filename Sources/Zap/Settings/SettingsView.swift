@@ -1360,6 +1360,7 @@ private struct HotkeyRow: View {
 
     private func startRecording() {
         isRecording = true
+        HotkeyManager.shared.paused = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
             guard event.type == .keyDown else { return event }
             // Ignore plain Esc (cancel)
@@ -1388,6 +1389,7 @@ private struct HotkeyRow: View {
         }
         monitor = nil
         isRecording = false
+        HotkeyManager.shared.paused = false
     }
 }
 
@@ -1400,6 +1402,7 @@ private struct OverlaySection: View {
     @AppStorage(OverlayPreferences.fadingKey) private var fading = true
     @AppStorage(OverlayPreferences.voiceKey) private var engine = "apple"
     @AppStorage(OverlayPreferences.kokoroVoiceKey) private var kokoroVoice = "af_heart"
+    @AppStorage(LanguagePreference.defaultsKey) private var language = LanguagePreference.english
     @ObservedObject private var kokoro = KokoroVoice.shared
 
     var body: some View {
@@ -1412,6 +1415,25 @@ private struct OverlaySection: View {
             )
             GroupCard {
                 toggle("Speak answers and steps aloud", "Each step and answer is read out in your language.", $speak)
+                Divider().opacity(0.08)
+                // Not under the speak switch: it also sets what the mic listens for and Zap's own lines.
+                HStack(alignment: .center, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Language").font(.system(size: 13, weight: .semibold)).foregroundStyle(ZapTheme.ink)
+                        Text("The language you speak to Zap and hear back. If macOS has no speech model for it, listening stays in English.")
+                            .font(.system(size: 12)).foregroundStyle(ZapTheme.inkSoft)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Picker("Language", selection: $language) {
+                        Text("English").tag(LanguagePreference.english)
+                        Text("हिन्दी · Hindi").tag(LanguagePreference.hindi)
+                        Text("ਪੰਜਾਬੀ · Punjabi").tag(LanguagePreference.punjabi)
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                .padding(.vertical, 4)
                 Divider().opacity(0.08)
                 voice
                 Divider().opacity(0.08)
@@ -1488,6 +1510,7 @@ private struct OverlaySection: View {
 private struct HistorySection: View {
     @ObservedObject private var store = NotchModel.shared.session.store
     @State private var confirmClear = false
+    @State private var expanded: Set<UUID> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -1519,13 +1542,20 @@ private struct HistorySection: View {
             .animation(reduceMotion ? nil : .zapFade, value: store.entries.count)
         }
         .confirmationDialog("Clear all history?", isPresented: $confirmClear) {
-            Button("Clear all", role: .destructive) { store.entries.forEach(store.delete) }
+            Button("Clear all", role: .destructive) {
+                store.removeAll()
+                // Task text also lives in learned plans, the recent-task trail and per-task run counts.
+                GuideClient.shared.forgetAllPlans()
+                RecentTasks.shared.clear()
+                LearnerProgress.clear()
+            }
         } message: {
             Text("Every saved question, answer and task is removed from this Mac. This cannot be undone.")
         }
     }
 
     private func row(_ entry: HistoryEntry) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 10) {
             Circle()
                 .fill(entry.steps != nil ? ZapTheme.aurora : ZapTheme.plasma)
@@ -1552,8 +1582,39 @@ private struct HistorySection: View {
             }
             .buttonStyle(ZapButtonStyle())
             .help("Delete")
+            Button {
+                if expanded.contains(entry.id) { expanded.remove(entry.id) } else { expanded.insert(entry.id) }
+            } label: {
+                Image(systemName: expanded.contains(entry.id) ? "chevron.up" : "chevron.down").foregroundStyle(ZapTheme.inkSoft)
+            }
+            .buttonStyle(ZapButtonStyle())
+            .help("What was done")
+        }
+        if expanded.contains(entry.id) {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(Self.details(entry).enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(ZapTheme.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .textSelection(.enabled)
+            .padding(.leading, 17)
+        }
         }
         .padding(.vertical, 4)
+    }
+
+    /// Everything kept about an entry, in order: how the last run went and each step of it, or
+    /// the question's answer and the conversation after it. Older entries show what they have.
+    static func details(_ entry: HistoryEntry) -> [String] {
+        if let steps = entry.steps {
+            let log = entry.log.flatMap { $0.isEmpty ? nil : $0 }
+                ?? steps.enumerated().map { "\($0.offset + 1). \($0.element)" }
+            return [entry.outcome].compactMap { $0 } + log
+        }
+        return ["Zap: \(entry.nudge)"] + (entry.thread ?? [])
     }
 
     private func detail(_ entry: HistoryEntry) -> String {
@@ -1590,9 +1651,12 @@ private struct PrivacySection: View {
                 privacyRow(
                     icon: "photo",
                     title: "Screen + on-screen text",
-                    text: settings.llmBackend.needsAPIKey
-                        ? "When you ask or start a guide, a screenshot, the text and controls on screen, and your words go to \(settings.llmBackend.displayName) with your own key. Their privacy policy applies."
-                        : "When you ask or start a guide, a screenshot, the text and controls on screen, and your words go to the model running on this Mac. Nothing leaves it."
+                    text: ModelRoute(provider: settings.llmBackend, chosenModel: "", apiKey: "",
+                                     ollamaBaseURL: settings.ollamaBaseURL, customBaseURL: settings.customLocalBaseURL).onDevice
+                        ? "When you ask or start a guide, a screenshot, the text and controls on screen, and your words go to the model running on this Mac. Nothing leaves it."
+                        : settings.llmBackend.needsAPIKey
+                            ? "When you ask or start a guide, a screenshot, the text and controls on screen, and your words go to \(settings.llmBackend.displayName) with your own key. Their privacy policy applies."
+                            : "When you ask or start a guide, a screenshot, the text and controls on screen, and your words go to the server at your \(settings.llmBackend.displayName) address, which is not this Mac. Its privacy policy applies."
                 )
                 privacyRow(
                     icon: "clock.arrow.circlepath",

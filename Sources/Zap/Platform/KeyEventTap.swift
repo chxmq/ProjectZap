@@ -7,8 +7,9 @@ import ApplicationServices
 ///   2. CONSUMES the matched event, so neither the OS nor other apps also react
 ///      to the combo (no more clashing with input-source switching etc).
 ///
-/// Requires Accessibility permission (Zap already needs it). All combos use
-/// Control+Option+Command, which the OS and apps essentially never reserve.
+/// Requires Accessibility permission (Zap already needs it). Built-in combos use
+/// Control+Option+Command, which the OS and apps essentially never reserve; the
+/// Settings hotkeys (HotkeyManager) use whatever the user bound.
 ///
 /// The tap is installed on the MAIN run loop, so its callback runs on the main
 /// thread. Registered actions hop to the main actor via `Task { @MainActor }`.
@@ -52,7 +53,7 @@ final class KeyEventTap: @unchecked Sendable {
         let onRelease: () -> Void
     }
 
-    private var hotkeys: [Hotkey] = []
+    private(set) var hotkeys: [Hotkey] = []
     private var holdHotkeys: [HoldHotkey] = []
     /// The key currently held down as a push-to-talk hotkey (nil = none).
     private var activeHoldKey: CGKeyCode?
@@ -71,7 +72,7 @@ final class KeyEventTap: @unchecked Sendable {
     private var runLoopSource: CFRunLoopSource?
 
     /// Modifiers we treat as significant when matching (ignore caps-lock, fn…).
-    private static let significantMask: UInt64 =
+    static let significantMask: UInt64 =
         CGEventFlags.maskControl.rawValue
         | CGEventFlags.maskAlternate.rawValue
         | CGEventFlags.maskCommand.rawValue
@@ -84,6 +85,10 @@ final class KeyEventTap: @unchecked Sendable {
 
     func register(keyCode: CGKeyCode, flags: CGEventFlags = KeyEventTap.cmdOptCtrl, name: String, action: @escaping () -> Void) {
         hotkeys.append(Hotkey(keyCode: keyCode, flags: flags, name: name, action: action))
+    }
+
+    func unregister(name: String) {
+        hotkeys.removeAll { $0.name == name }
     }
 
     /// Registers a hold-to-talk hotkey (fires onPress on keyDown, onRelease on
@@ -227,15 +232,6 @@ final class KeyEventTap: @unchecked Sendable {
         // Any key while right ⌘ is down makes it a shortcut, not push-to-talk.
         if type == .keyDown { applyCommandHold(commandHoldState.otherInput()) }
 
-        // Bare Esc stops a running guide/agent. The handler reports whether it
-        // stopped anything; when nothing was running the Esc passes through.
-        if type == .keyDown, keyCode == 53,
-           event.flags.rawValue & Self.significantMask == 0,
-           let stop = escStopAction, stop() {
-            DebugLogger.log("HOTKEY", "Esc → stopped running guide/agent")
-            return nil // consume
-        }
-
         // keyUp: only interesting to end a push-to-talk hold. We match on the
         // KEY ALONE (not modifiers) because the user often lifts ⌘/⌥/⌃ before
         // the letter, so by keyUp the modifier flags may already be gone.
@@ -266,25 +262,47 @@ final class KeyEventTap: @unchecked Sendable {
             return nil
         }
 
-        for hotkey in hotkeys where hotkey.keyCode == keyCode && mods == hotkey.flags.rawValue {
-            // Consume the combo (incl. auto-repeats) so it never leaks to other
-            // apps, but only FIRE the action on the initial press.
-            if !isRepeat {
-                DebugLogger.log("HOTKEY", "matched '\(hotkey.name)' — consuming event")
-                hotkey.action()
-            }
-            return nil
-        }
+        let matching = observers.filter { $0.keyCode == keyCode && mods == ($0.flags.rawValue & Self.significantMask) }
+        let hotkey = hotkeys.first { $0.keyCode == keyCode && mods == $0.flags.rawValue }
+        let route = Self.route(keyCode: keyCode, mods: mods, isRepeat: isRepeat,
+                               observerMatches: !matching.isEmpty, hotkeyMatches: hotkey != nil,
+                               heldKey: activeHoldKey)
 
-        // Observe-only matchers: fire on the initial press but DO NOT consume —
-        // the combo must still reach the OS / focused app.
-        if !isRepeat {
-            for obs in observers where obs.keyCode == keyCode
-                && mods == (obs.flags.rawValue & Self.significantMask) {
-                obs.action()
-            }
+        // Bare Esc stops a running guide/agent. The handler reports whether it
+        // stopped anything; when nothing was running the Esc passes through.
+        if route.tryEscStop, let stop = escStopAction, stop() {
+            DebugLogger.log("HOTKEY", "Esc → stopped running guide/agent")
+            return nil // consume
         }
-        return Unmanaged.passUnretained(event)
+        if route.runObservers { matching.forEach { $0.action() } }
+        if route.runHotkey, let hotkey {
+            DebugLogger.log("HOTKEY", "matched '\(hotkey.name)' — consuming event")
+            hotkey.action()
+        }
+        return route.consume ? nil : Unmanaged.passUnretained(event)
+    }
+
+    /// What a keyDown (past the hold hotkeys) does. Pure so it can be tested.
+    struct KeyRoute: Equatable {
+        var runObservers = false
+        var tryEscStop = false   // consumed only if the stop handler stopped something
+        var runHotkey = false
+        var consume = false
+    }
+
+    /// The current step's own key observer wins: a "press Escape" step's Esc must
+    /// not stop the guide, and describe mode's ⌃⌥⌘N means "found it", not a paid
+    /// re-detect. Observers and hotkeys fire on the initial press only; a hotkey
+    /// combo is always consumed (incl. auto-repeats) so it never leaks to the app,
+    /// while observe-only combos still reach the OS / focused app.
+    static func route(keyCode: CGKeyCode, mods: UInt64, isRepeat: Bool,
+                      observerMatches: Bool, hotkeyMatches: Bool, heldKey: CGKeyCode? = nil) -> KeyRoute {
+        // A held push-to-talk key's auto-repeats outlive its modifiers (users lift ⌃⌥⌘
+        // before V); swallow them or "vvvv" lands in the focused app.
+        if isRepeat && keyCode == heldKey { return KeyRoute(consume: true) }
+        if observerMatches { return KeyRoute(runObservers: !isRepeat, consume: hotkeyMatches) }
+        return KeyRoute(tryEscStop: keyCode == 53 && mods == 0,
+                        runHotkey: hotkeyMatches && !isRepeat, consume: hotkeyMatches)
     }
 
     private func applyCommandHold(_ decision: CommandHold.Decision) {

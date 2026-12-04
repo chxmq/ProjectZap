@@ -1,0 +1,20 @@
+{
+  "app": "Photos",
+  "box": [
+    1768,
+    160,
+    1832,
+    224
+  ],
+  "description": "settings gear icon in the toolbar",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click the settings gear icon.",
+  "kind": "ground",
+  "label": "",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "icon"
+}

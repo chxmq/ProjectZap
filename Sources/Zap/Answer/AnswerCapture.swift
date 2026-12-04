@@ -12,11 +12,10 @@ struct ScreenSnapshot {
 
 @MainActor
 enum AnswerCapture {
-    /// Captures the display under the pointer at full pixel resolution,
+    /// Captures the display showing the app in use at full pixel resolution,
     /// leaving Zap's own windows out, and lists what can be pointed at.
     static func capture() async throws -> ScreenSnapshot {
-        let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main,
+        guard let screen = ScreenCapturer.screen(for: AXTreeReader.shared.targetFocusedWindowFrame()),
               let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
         else { throw ZapError("No screen found.") }
         let displayID = CGDirectDisplayID(truncating: number)

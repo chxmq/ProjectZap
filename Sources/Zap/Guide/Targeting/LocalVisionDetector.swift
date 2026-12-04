@@ -36,11 +36,11 @@ final class LocalVisionDetector {
 
         // Preferred crop: an explicit AX-global rect (a newly-opened window),
         // else the coarse screen region.
-        let axTopOfScreen = ScreenCoordinates.primaryHeight - screen.frame.maxY
+        let screenAX = ScreenCoordinates.axFrame(of: screen)
         var localCropRect: CGRect?
         if let axRect = cropAXRect {
-            localCropRect = CGRect(x: axRect.minX - screen.frame.minX,
-                                   y: axRect.minY - axTopOfScreen,
+            localCropRect = CGRect(x: axRect.minX - screenAX.minX,
+                                   y: axRect.minY - screenAX.minY,
                                    width: axRect.width, height: axRect.height)
         } else if region != .fullScreen {
             localCropRect = ScreenRegionHelper.localRect(for: region, on: screen)
@@ -147,7 +147,7 @@ final class LocalVisionDetector {
                            screen: NSScreen) -> (point: CGPoint, frame: CGRect) {
         let localX = box.midX * cropSizeLocal.width
         let localYFromTop = (1.0 - box.midY) * cropSizeLocal.height
-        let axTop = ScreenCoordinates.primaryHeight - screen.frame.maxY
+        let axTop = ScreenCoordinates.axFrame(of: screen).minY
         let point = CGPoint(x: screen.frame.minX + cropOriginLocal.x + localX,
                             y: axTop + cropOriginLocal.y + localYFromTop)
         let frame = CGRect(
@@ -192,6 +192,9 @@ final class LocalVisionDetector {
             }
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = false // don't autocorrect UI labels
+            // Unset, Vision reads English only. A Hindi learner's screens can be in Hindi; Apple's
+            // recognizer has no Punjabi (Gurmukhi) model, so Punjabi stays on English.
+            request.recognitionLanguages = LanguagePreference.current == .hindi ? ["hi-IN", "en-US"] : ["en-US"]
 
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
             try? handler.perform([request])

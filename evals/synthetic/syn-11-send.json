@@ -1,0 +1,20 @@
+{
+  "app": "Mail",
+  "box": [
+    2400,
+    1520,
+    2520,
+    1576
+  ],
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Click Send.",
+  "kind": "ground",
+  "label": "Send",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

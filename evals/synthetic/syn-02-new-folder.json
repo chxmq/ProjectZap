@@ -1,0 +1,20 @@
+{
+  "app": "Finder",
+  "box": [
+    172,
+    112,
+    652,
+    156
+  ],
+  "description": "",
+  "imageSize": [
+    2880,
+    1800
+  ],
+  "instruction": "Choose New Folder from the File menu.",
+  "kind": "ground",
+  "label": "New Folder",
+  "scale": 2,
+  "source": "synthetic",
+  "targetType": "text"
+}

@@ -9,7 +9,8 @@ enum LanguagePreference: String {
     case hindi = "hi-IN"
     case punjabi = "pa-IN"
 
-    private static let defaultsKey = "waylo.speechLanguage"
+    /// Written by the Language picker in Settings → Overlay.
+    static let defaultsKey = "waylo.speechLanguage"
 
     static var current: LanguagePreference {
         LanguagePreference(rawValue: UserDefaults.standard.string(forKey: defaultsKey) ?? "") ?? .english

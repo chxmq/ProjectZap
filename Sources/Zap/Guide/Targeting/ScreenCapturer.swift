@@ -14,8 +14,8 @@ final class ScreenCapturer {
         let screen: NSScreen
     }
 
-    /// Captures the display the user is currently working on (the one under the
-    /// cursor), excluding Zap's own windows so the overlay/dot never appears
+    /// Captures the display the user is working on (the target app's window, else the
+    /// one under the cursor), excluding Zap's own windows so the overlay/dot never appears
     /// in the screenshot.
     func captureActiveScreen() async -> Capture? {
         do {
@@ -24,11 +24,9 @@ final class ScreenCapturer {
                 onScreenWindowsOnly: true
             )
 
-            // Pick the display under the cursor; fall back to the first display.
-            let mouse = NSEvent.mouseLocation
-            let targetScreen = NSScreen.screens.first {
-                NSMouseInRect(mouse, $0.frame, false)
-            } ?? NSScreen.main ?? NSScreen.screens.first
+            // The display showing the target app's window: the cursor is often on the notch's
+            // display while the app sits on another monitor.
+            let targetScreen = Self.screen(for: AXTreeReader.shared.targetFocusedWindowFrame())
 
             guard let screen = targetScreen,
                   let screenID = screen.displayID,
@@ -64,6 +62,19 @@ final class ScreenCapturer {
             print("[ScreenCapturer] capture failed: \(error)")
             return nil
         }
+    }
+}
+
+extension ScreenCapturer {
+    /// The screen holding the centre of `axWindow` (AX top-left coordinates), else the one under
+    /// the cursor, else the main screen.
+    static func screen(for axWindow: CGRect?) -> NSScreen? {
+        if let r = axWindow {
+            let centre = ScreenCoordinates.axToCocoa(CGPoint(x: r.midX, y: r.midY))
+            if let s = NSScreen.screens.first(where: { NSMouseInRect(centre, $0.frame, false) }) { return s }
+        }
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens.first
     }
 }
 
@@ -124,9 +135,9 @@ extension ScreenCapturer {
         return total / a.count <= 3
     }
 
-    /// Compresses a CGImage to a base64 JPEG (max `maxWidth` px wide, quality 0.6).
+    /// Compresses a CGImage to a base64 JPEG (max `maxWidth` px wide, at `quality`).
     /// Returns the base64 string and the compressed pixel size.
-    static func compressedJPEGBase64(_ cgImage: CGImage, maxWidth: CGFloat = 1280) -> (String, CGSize)? {
+    static func compressedJPEGBase64(_ cgImage: CGImage, maxWidth: CGFloat = 1280, quality: Double = 0.6) -> (String, CGSize)? {
         let originalWidth = CGFloat(cgImage.width)
         let originalHeight = CGFloat(cgImage.height)
         guard originalWidth > 0, originalHeight > 0 else { return nil }
@@ -152,7 +163,7 @@ extension ScreenCapturer {
         let bitmap = NSBitmapImageRep(cgImage: resized)
         guard let jpegData = bitmap.representation(
             using: .jpeg,
-            properties: [.compressionFactor: 0.6]
+            properties: [.compressionFactor: quality]
         ) else { return nil }
 
         return (jpegData.base64EncodedString(), CGSize(width: targetWidth, height: targetHeight))

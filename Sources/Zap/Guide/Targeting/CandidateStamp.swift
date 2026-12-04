@@ -24,10 +24,10 @@ enum CandidateStamp {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = g
         // AX-global (top-left origin from primary) → captured image pixels.
-        let axTop = ScreenCoordinates.primaryHeight - screen.frame.maxY
+        let screenAX = ScreenCoordinates.axFrame(of: screen)
         for (i, p) in points.enumerated() {
-            let nx = (p.x - screen.frame.minX) / screen.frame.width
-            let ny = (p.y - axTop) / screen.frame.height
+            let nx = (p.x - screenAX.minX) / screenAX.width
+            let ny = (p.y - screenAX.minY) / screenAX.height
             let cx = nx * CGFloat(w)
             let cy = (1 - ny) * CGFloat(h)   // CGContext origin is bottom-left → flip
             let label = "\(i + 1)"

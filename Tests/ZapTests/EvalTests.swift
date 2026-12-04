@@ -1,0 +1,169 @@
+import AppKit
+import XCTest
+@testable import Zap
+
+/// Scores one model on eval fixtures, through the same prompts and parsers the app uses.
+/// Ground: given a screenshot and a step, does the box land on the real target, and would the app
+/// have pointed at a wrong one (confident but off)? Plan: does the plan use the labels a finished
+/// run used? Opt-in, and cloud runs cost real calls:
+///
+///   ZAP_EVAL_DIR=/tmp/zap-eval ZAP_EVAL_PROVIDER=ollama ZAP_EVAL_MODEL=qwen3-vl:8b \
+///     swift test --filter EvalTests
+///
+/// Optional: ZAP_EVAL_API_KEY (else the debug key file), ZAP_EVAL_FIXTURES (colon-separated folders;
+/// default: the harvest folder and repo evals/), ZAP_EVAL_ONLY=ground|plan|text (text = ground cases
+/// on text targets only), ZAP_EVAL_LIMIT=N.
+/// Writes one JSON line per case to $ZAP_EVAL_DIR/runs/<provider>-<model>.jsonl; scripts/zap_report.py
+/// turns the runs into tables.
+@MainActor
+final class EvalTests: XCTestCase {
+    func testScoreOneModelOnTheFixtures() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let outDir = env["ZAP_EVAL_DIR"] else { throw XCTSkip("set ZAP_EVAL_DIR to run the eval") }
+
+        let settings = AppSettings.shared
+        if let raw = env["ZAP_EVAL_PROVIDER"] {
+            settings.llmBackend = try XCTUnwrap(LLMBackend(rawValue: raw), "unknown provider \(raw)")
+        }
+        if let model = env["ZAP_EVAL_MODEL"] { settings.llmModel = model }
+        let realKeys = KeychainHelper.file
+        defer { KeychainHelper.file = realKeys }
+        if let key = env["ZAP_EVAL_API_KEY"] {
+            let temp = FileManager.default.temporaryDirectory.appendingPathComponent("zap-eval-\(UUID()).json")
+            KeychainHelper.file = temp
+            defer { try? FileManager.default.removeItem(at: temp) }
+            try settings.setAPIKey(key)
+        }
+        settings.warmAPIKeyCache()
+        let provider = settings.llmBackend
+        let model = settings.llmModel
+
+        let runs = URL(fileURLWithPath: outDir).appendingPathComponent("runs", isDirectory: true)
+        try FileManager.default.createDirectory(at: runs, withIntermediateDirectories: true)
+        let name = "\(provider.rawValue)-\(model)".replacingOccurrences(of: #"[^A-Za-z0-9._-]"#, with: "_", options: .regularExpression)
+        let only = env["ZAP_EVAL_ONLY"] ?? ""
+        let file = only.isEmpty ? name : "\(name)-\(only)"   // a filtered run keeps the full run's file
+        let resultURL = runs.appendingPathComponent("\(file).jsonl")
+        try Data().write(to: resultURL)
+        // The run's usage lines stay out of the learner's own events log.
+        DebugLogger.eventsURL = runs.appendingPathComponent("\(file).usage.jsonl")
+
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let folders = env["ZAP_EVAL_FIXTURES"].map { $0.split(separator: ":").map { URL(fileURLWithPath: String($0)) } }
+            ?? [EvalHarvest.folder, repo.appendingPathComponent("evals", isDirectory: true)]
+        var cases: [(url: URL, json: [String: Any])] = []
+        for folder in folders {
+            let found = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?
+                .compactMap { $0 as? URL }.filter { $0.pathExtension == "json" } ?? []
+            for url in found.sorted(by: { $0.path < $1.path }) {
+                if let json = try? JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any] {
+                    cases.append((url, json))
+                }
+            }
+        }
+        cases = cases.filter { c in
+            let kind = c.json["kind"] as? String ?? ""
+            switch only {
+            case "ground", "plan": return kind == only
+            case "text": return kind == "ground" && c.json["targetType"] as? String == "text"
+            default: return true
+            }
+        }
+        if let limit = env["ZAP_EVAL_LIMIT"].flatMap(Int.init) { cases = Array(cases.prefix(limit)) }
+        try XCTSkipIf(cases.isEmpty, "no fixtures in \(folders.map(\.path))")
+
+        var hits = 0, scored = 0
+        for c in cases {
+            var row: [String: Any] = ["id": c.url.deletingPathExtension().lastPathComponent,
+                                      "provider": provider.rawValue, "chosenModel": model]
+            for key in ["kind", "app", "targetType", "source", "task"] { row[key] = c.json[key] }
+            ModelClient.lastUsage = nil
+            let started = Date()
+            do {
+                if c.json["kind"] as? String == "plan" {
+                    try await scorePlan(c.json, into: &row)
+                } else {
+                    try await scoreGround(c.json, image: c.url.deletingPathExtension(), into: &row)
+                }
+            } catch {
+                row["error"] = error.localizedDescription
+            }
+            row["ms"] = Int(Date().timeIntervalSince(started) * 1000)
+            if let used = ModelClient.lastUsage {
+                row["in"] = used.input
+                row["out"] = used.output
+                row["model"] = used.model
+            }
+            if let hit = row["hit"] as? Bool { scored += 1; hits += hit ? 1 : 0 }
+            let line = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys]) + Data("\n".utf8)
+            let handle = try FileHandle(forWritingTo: resultURL)
+            handle.seekToEndOfFile()
+            handle.write(line)
+            try handle.close()
+            print("[eval] \(row["id"] ?? "") hit=\(row["hit"] ?? "-") recall=\(row["recall"] ?? "-") \(row["error"] ?? "")")
+        }
+        print("[eval] \(provider.rawValue)/\(model): \(hits)/\(scored) ground hits, \(cases.count) cases → \(resultURL.path)")
+    }
+
+    /// Box truth: the centre must fall inside the true box. Point truth (the learner's own click):
+    /// within 24 pt of it. "pointed" is what the app would do: a box with enough confidence.
+    private func scoreGround(_ fixture: [String: Any], image base: URL, into row: inout [String: Any]) async throws {
+        // Harvested fixtures are JPEG; the synthetic ones (and older harvests) are PNG.
+        let jpg = base.appendingPathExtension("jpg")
+        let file = FileManager.default.fileExists(atPath: jpg.path) ? jpg : base.appendingPathExtension("png")
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil), "missing \(file.lastPathComponent)")
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let scale = fixture["scale"] as? Double ?? 2
+        // As VisionFallback sends it: JPEG up to 2048 px wide, plus on-device OCR text.
+        // shortcut: the full screen, never the app's browser-page crop; add the crop if web cases dominate.
+        let (base64, _) = try XCTUnwrap(ScreenCapturer.compressedJPEGBase64(image, maxWidth: 2048))
+        let ocr = await LocalVisionDetector().visibleTextSummary(in: image)
+        let label = [fixture["label"], fixture["description"], fixture["instruction"]]
+            .compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
+        let reply = try await GuideClient.shared.visionBox(imageBase64: base64, targetLabel: label,
+                                                           stepInstruction: fixture["instruction"] as? String ?? "",
+                                                           ocrContext: ocr)
+        if let confidence = reply.confidence { row["confidence"] = confidence }
+        guard let b = reply.bbox, b.count == 4 else {
+            row["hit"] = false
+            row["pointed"] = false
+            return
+        }
+        let w = Double(image.width), h = Double(image.height)
+        let centre = CGPoint(x: (b[0] + b[2]) / 2000 * w, y: (b[1] + b[3]) / 2000 * h)
+        var hit = false
+        if let box = fixture["box"] as? [Double], box.count == 4 {
+            hit = CGRect(x: box[0], y: box[1], width: box[2] - box[0], height: box[3] - box[1]).insetBy(dx: -4, dy: -4).contains(centre)
+            row["distPt"] = Int(hypot(centre.x - (box[0] + box[2]) / 2, centre.y - (box[1] + box[3]) / 2) / scale)
+        } else if let p = fixture["point"] as? [Double], p.count == 2 {
+            let d = hypot(centre.x - p[0], centre.y - p[1]) / scale
+            hit = d <= 24
+            row["distPt"] = Int(d)
+        }
+        row["hit"] = hit
+        row["pointed"] = (reply.confidence ?? 0) >= GuideConfig.visionMinConfidence
+    }
+
+    /// Recall of the finished run's labels, in order, in the new plan's steps.
+    private func scorePlan(_ fixture: [String: Any], into row: inout [String: Any]) async throws {
+        let expect = (fixture["expect"] as? [String] ?? []).map { $0.lowercased() }
+        let plan: GuidePlan
+        do {
+            plan = try await GuideClient.shared.generatePlan(task: fixture["task"] as? String ?? "",
+                                                             screenContext: fixture["screenContext"] as? String ?? "",
+                                                             useMemory: false)
+        } catch let APIError.clarify(prompt, _) {
+            row["clarify"] = prompt
+            row["recall"] = 0.0
+            return
+        }
+        var next = 0
+        for step in plan.steps where next < expect.count {
+            let text = "\(step.targetLabel) \(step.instruction) \(step.accessibleName)".lowercased()
+            if text.contains(expect[next]) { next += 1 }
+        }
+        row["steps"] = plan.steps.count
+        row["labels"] = plan.steps.map { $0.targetLabel.isEmpty ? $0.instruction : $0.targetLabel }
+        row["recall"] = expect.isEmpty ? 1.0 : Double(next) / Double(expect.count)
+    }
+}

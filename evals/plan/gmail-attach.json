@@ -1,0 +1,12 @@
+{
+  "app": "Safari",
+  "expect": [
+    "compose",
+    "attach",
+    "send"
+  ],
+  "kind": "plan",
+  "screenContext": "Frontmost app: Safari\nAppearance: Light mode\nWindows: window \"Inbox - Gmail\" (focused)\nCurrent web page: https://mail.google.com/mail/u/0/#inbox\nVisible elements: btn:Main menu, field:Search mail, btn:Compose, link:Inbox, link:Starred, link:Sent, link:Drafts, btn:Refresh, btn:Settings\nDock: Finder, Safari, Mail, Notes, System Settings, TextEdit, Bin",
+  "source": "hand",
+  "task": "Send an email with a file attached"
+}
