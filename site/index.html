@@ -848,11 +848,11 @@
           <a id="download" class="btn primary" href="downloads/Zap.dmg" download>
             <svg class="os-icon" width="18" height="22" viewBox="0 0 20 24" fill="currentColor" aria-hidden="true"><path d="M16.47 12.76C16.44 9.86 18.82 8.46 18.94 8.39C17.57 6.42 15.43 6.15 14.68 6.12C12.9 5.94 11.18 7.19 10.28 7.19C9.36 7.19 7.96 6.14 6.46 6.17C4.5 6.2 2.68 7.33 1.68 9.11C-0.4 12.74 1.21 18.14 3.2 21.07C4.2 22.5 5.37 24.11 6.92 24.05C8.43 23.98 8.99 23.08 10.77 23.08C12.55 23.08 13.06 24.05 14.63 24.01C16.26 23.98 17.27 22.57 18.23 21.12C19.37 19.45 19.84 17.82 19.86 17.73C19.82 17.71 16.5 16.45 16.47 12.76Z"/><path d="M13.4 4.14C14.21 3.13 14.76 1.76 14.61 0.37C13.44 0.42 11.99 1.16 11.14 2.14C10.39 3.01 9.73 4.44 9.9 5.78C11.21 5.88 12.56 5.12 13.4 4.14Z"/></svg>
             <span class="dl-label">Download for Mac</span>
-            <small id="dlSub">· macOS 14 or later</small>
+            <small id="dlSub">· macOS 14+, Apple silicon</small>
           </a>
           <a class="btn" href="#how">See how it works</a>
         </div>
-        <div class="meta">Free. Bring your own Gemini key; it stays on your Mac.</div>
+        <div class="meta">Free. Bring your own AI key, which stays on your Mac, or run a model on your Mac.</div>
       </header>
 
       <div class="works-with reveal">
@@ -866,7 +866,7 @@
       <section id="how" class="reveal">
         <h2>One field. <span class="ital">Two jobs.</span></h2>
         <p class="section-lede">
-          Touch the notch or press ⌘⇧Space, then type or say one line. Zap works out whether it is a
+          Touch the notch or press ⌃⌥⌘Space, then type or say one line. Zap works out whether it is a
           question or a task, and points at your real screen instead of describing it in a chat.
         </p>
 
@@ -914,12 +914,12 @@
         <div class="install">
           <h3>Ways in</h3>
           <ul class="keys">
-            <li><kbd>⌘⇧Space</kbd> Open Zap</li>
+            <li><kbd>⌃⌥⌘Space</kbd> Open Zap</li>
             <li><kbd>hold right ⌘</kbd> Speak a question or a task</li>
-            <li><kbd>⌘⇧G</kbd> Next step of a guide</li>
-            <li><kbd>⌘⇧Y</kbd> History</li>
-            <li><kbd>⌘⇧;</kbd> Show or hide Zap</li>
-            <li><kbd>esc</kbd> Stop a guide</li>
+            <li><kbd>⌃⌥⌘G</kbd> Next step of a guide</li>
+            <li><kbd>⌃⌥⌘Y</kbd> History</li>
+            <li><kbd>⌃⌥⌘;</kbd> Show or hide Zap</li>
+            <li><kbd>esc</kbd> Stop a guide or cancel planning</li>
           </ul>
           <p class="note">Or click the notch, the bolt in the menu bar, or Zap in the Dock. Every hotkey can be changed in Settings.</p>
         </div>
@@ -930,11 +930,12 @@
         <div class="install" style="margin-top: 30px">
           <ol>
             <li><b>When you ask or start a guide</b>, a screenshot, the text and controls on screen, and your
-              words go to <b>Google Gemini</b> with your own key. Google's privacy policy applies.</li>
+              words go to <b>the AI provider you pick</b> (Gemini, Claude, OpenAI or Groq) with your own key, and
+              their privacy policy applies. Pick a local model (Ollama) and nothing leaves your Mac.</li>
             <li><b>Your key stays on your Mac</b>, in the macOS Keychain. There is no Zap server.</li>
             <li><b>Speech</b> is turned into text by Apple Speech, which may use Apple's servers.</li>
-            <li><b>History and everything the guide learns</b> (plans, labels, your clicks) stay on this Mac,
-              and you can delete them in Settings → History.</li>
+            <li><b>History and everything the guide learns</b> (plans, labels, your clicks) stay on this Mac.
+              Settings → History clears your questions, tasks and learned plans.</li>
             <li><b>No analytics, no telemetry, no account.</b></li>
           </ol>
         </div>
@@ -946,20 +947,22 @@
           <h3>Install on your Mac</h3>
           <ol>
             <li>Download <code>Zap.dmg</code>, open it, and drag <b>Zap</b> into <b>Applications</b>.</li>
-            <li>Open Applications, <b>right-click Zap → Open</b>, then click <b>Open</b> again. macOS asks only
-              the first time, because Zap is not yet signed by Apple.</li>
+            <li>Open Zap. Apple has not notarized it yet, so macOS blocks the first launch: close the warning,
+              then go to <b>System Settings → Privacy &amp; Security</b>, click <b>Open Anyway</b> next to Zap,
+              and confirm with your password. macOS asks only once.</li>
             <li>Allow <b>Screen Recording</b> and <b>Accessibility</b> when Zap asks, plus <b>Microphone</b>
               and <b>Speech Recognition</b> if you want to talk to it.</li>
-            <li>Get a free key from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" style="color: var(--ink)">Google AI Studio</a>,
-              then paste it in Zap's <b>Settings → AI Provider</b> under Gemini.</li>
-            <li>Press <kbd>⌘⇧Space</kbd> and try “make a new folder on the Desktop”.</li>
+            <li>In Zap's <b>Settings → AI Provider</b>, pick a provider and paste its key (a free Gemini key comes from
+              <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" style="color: var(--ink)">Google AI Studio</a>),
+              or pick <b>Ollama</b> to run a model on your Mac with no key.</li>
+            <li>Press <kbd>⌃⌥⌘Space</kbd> and try “make a new folder on the Desktop”.</li>
           </ol>
           <a class="download-row" href="downloads/Zap.dmg" download>
             <svg viewBox="0 0 20 24" fill="currentColor" aria-hidden="true"><path d="M16.47 12.76C16.44 9.86 18.82 8.46 18.94 8.39C17.57 6.42 15.43 6.15 14.68 6.12C12.9 5.94 11.18 7.19 10.28 7.19C9.36 7.19 7.96 6.14 6.46 6.17C4.5 6.2 2.68 7.33 1.68 9.11C-0.4 12.74 1.21 18.14 3.2 21.07C4.2 22.5 5.37 24.11 6.92 24.05C8.43 23.98 8.99 23.08 10.77 23.08C12.55 23.08 13.06 24.05 14.63 24.01C16.26 23.98 17.27 22.57 18.23 21.12C19.37 19.45 19.84 17.82 19.86 17.73C19.82 17.71 16.5 16.45 16.47 12.76Z"/><path d="M13.4 4.14C14.21 3.13 14.76 1.76 14.61 0.37C13.44 0.42 11.99 1.16 11.14 2.14C10.39 3.01 9.73 4.44 9.9 5.78C11.21 5.88 12.56 5.12 13.4 4.14Z"/></svg>
             Download Zap.dmg
           </a>
-          <p class="note">macOS 14 Sonoma or later, Apple Silicon and Intel. Prefer to build it yourself? The
-            <a href="https://github.com/chxmq/ProjectZap#setup" target="_blank" rel="noreferrer" style="color: var(--ink-soft); text-decoration: underline;">README</a> has the steps.</p>
+          <p class="note">macOS 14 Sonoma or later, on a Mac with Apple silicon. Prefer to build it yourself? The
+            <a href="https://github.com/chxmq/ProjectZap#build-from-source" target="_blank" rel="noreferrer" style="color: var(--ink-soft); text-decoration: underline;">README</a> has the steps.</p>
         </div>
       </section>
 
@@ -968,7 +971,7 @@
         <span>
           <a href="#privacy">Privacy</a>
           · <a href="https://github.com/chxmq/ProjectZap" target="_blank" rel="noreferrer">GitHub</a>
-          · Powered by Google Gemini, with your own key
+          · Powered by the AI you choose, with your own key
         </span>
       </footer>
     </div>

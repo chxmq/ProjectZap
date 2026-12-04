@@ -81,7 +81,9 @@ enum LLMBackend: String, CaseIterable, Identifiable {
     /// Defaults earlier builds saved that no longer serve requests; a saved one means "use the current default".
     static func isRetired(_ model: String) -> Bool {
         model.hasPrefix("gemini-2.")
-            || ["gpt-4o", "claude-3-5-sonnet-20241022", "llama-3.2-90b-vision-preview", "qwen3-vl:8b"].contains(model)
+            || ["gpt-4o", "claude-3-5-sonnet-20241022", "llama-3.2-90b-vision-preview"].contains(model)
+        // Not qwen3-vl:8b: it was only Custom (Local)'s old default (migrated on its own below) and is a
+        // real Ollama vision model; listing it here silently swapped a user's Ollama pick for an uninstalled one.
     }
 }
 

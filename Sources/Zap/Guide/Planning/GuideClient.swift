@@ -1,7 +1,7 @@
 import Foundation
 
-/// The guide's planner, recovery, grounding and set-of-mark picking go straight to
-/// Gemini with the user's key and the prompts in GuidePrompts; the learned memories
+/// The guide's planner, recovery, grounding and set-of-mark picking go to the provider chosen in
+/// Settings (ModelClient) with the prompts in GuidePrompts; the learned memories
 /// (plans, labels, picks, icon hashes) live on this Mac.
 final class GuideClient {
     static let shared = GuideClient()

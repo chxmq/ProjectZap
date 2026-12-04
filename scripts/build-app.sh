@@ -102,7 +102,7 @@ cat > "${APP_DIR}/Contents/Info.plist" <<PLIST
   <key>NSScreenCaptureUsageDescription</key><string>Zap reads your screen to answer questions about it and to point at the controls a task needs.</string>
   <key>NSMicrophoneUsageDescription</key><string>Zap uses the microphone when you speak a question or a task.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>Zap uses Speech Recognition to turn what you say into text.</string>
-  <key>NSHumanReadableCopyright</key><string>Copyright © 2026</string>
+  <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Yash Saraogi. All rights reserved.</string>
 </dict>
 </plist>
 PLIST

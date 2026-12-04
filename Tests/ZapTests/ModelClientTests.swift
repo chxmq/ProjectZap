@@ -35,7 +35,8 @@ final class ModelClientTests: XCTestCase {
     }
 
     func testRetiredDefaultsAreReplaced() {
-        for old in ["gpt-4o", "claude-3-5-sonnet-20241022", "llama-3.2-90b-vision-preview", "qwen3-vl:8b", "gemini-2.5-flash"] {
+        XCTAssertFalse(LLMBackend.isRetired("qwen3-vl:8b"), "a real Ollama vision model a learner may pick")
+        for old in ["gpt-4o", "claude-3-5-sonnet-20241022", "llama-3.2-90b-vision-preview", "gemini-2.5-flash"] {
             XCTAssertTrue(LLMBackend.isRetired(old), old)
         }
         for provider in LLMBackend.allCases {
