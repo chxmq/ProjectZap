@@ -120,6 +120,9 @@ enum ModelClient {
     @MainActor static var callBudget: Int?
     /// Tokens and time of the last answered call, read by the eval right after its call.
     @MainActor static var lastUsage: (input: Int, output: Int, ms: Int, model: String)?
+    /// Where every model call goes unless the caller passes its own; tests swap in a stubbed session.
+    /// Not main-actor: it is read as generate's default argument, in the caller's context.
+    static var session: URLSession = .shared
     /// Whether each Ollama model ("<base URL> <model>") takes images, asked once per app session.
     @MainActor private static var ollamaSeesImages: [String: Bool] = [:]
 
@@ -132,7 +135,7 @@ enum ModelClient {
 
     /// Runs the job's model chain on the chosen provider until one answers. A bad key stops at
     /// once; a model that is missing, overloaded or refuses a newer field hands over.
-    static func generate(_ request: ModelRequest, job: ModelJob, session: URLSession = .shared) async throws -> String {
+    static func generate(_ request: ModelRequest, job: ModelJob, session: URLSession = ModelClient.session) async throws -> String {
         let route = await route()
         let provider = route.provider
         if provider.needsAPIKey, route.apiKey.isEmpty {

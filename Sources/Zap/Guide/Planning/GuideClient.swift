@@ -6,12 +6,9 @@ import Foundation
 final class GuideClient {
     static let shared = GuideClient()
 
-    private let session: URLSession
     private let memory = GuideMemory()
 
-    private init(session: URLSession = .shared) {
-        self.session = session
-    }
+    private init() {}
 
     // MARK: - Plan
 
@@ -169,8 +166,10 @@ final class GuideMemory: @unchecked Sendable {
     private let file: URL
 
     init(folder: URL? = nil) {
-        let dir = folder ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("ZapGuide", isDirectory: true)
+        // A test run (GuideClient.shared included) must never read or move the learner's memory.json.
+        let base = NSClassFromString("XCTestCase") != nil ? FileManager.default.temporaryDirectory
+            : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = folder ?? base.appendingPathComponent("ZapGuide", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         file = dir.appendingPathComponent("memory.json")
         guard let data = try? Data(contentsOf: file) else { return }
