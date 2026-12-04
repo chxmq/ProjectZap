@@ -22,24 +22,28 @@
   h2 { font-size: 18px; font-weight: 600; margin: 48px 0 12px; }
   p { margin: 0 0 8px; }
   .soft { color: var(--soft); }
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 28px 0 8px; }
+  .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin: 28px 0 8px; }
   .stat { border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; }
   .stat b { display: block; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .stat span { font-size: 13px; color: var(--soft); }
+  .nw { white-space: nowrap; font-style: normal; }
   .scroll { overflow-x: auto; }
   .scroll:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
   th, td { padding: 9px 8px; border-bottom: 1px solid var(--rule); text-align: right; vertical-align: top; white-space: nowrap; }
   th:first-child, td:first-child { text-align: left; white-space: normal; }
-  thead th { font-weight: 600; color: var(--soft); font-size: 13px; }
+  thead th { font-weight: 600; color: var(--soft); font-size: 13px; vertical-align: bottom; white-space: normal; }
   tr.sub th { text-align: left; font-weight: 600; padding-top: 18px; }
   tr.hl { background: var(--tint); }
   tr.hl td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+  tr.total td { font-weight: 600; }
   td.hot { color: var(--hot); font-weight: 600; }
   .note { display: block; font-size: 12px; color: var(--soft); white-space: nowrap; }
+  .after { margin-top: 12px; font-size: 14px; }
   ul { margin: 0; padding-left: 20px; }
   li { margin: 4px 0; }
   footer { margin-top: 48px; padding-top: 16px; padding-bottom: 40px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--soft); }
+  @media (max-width: 760px) { .stats { grid-template-columns: repeat(3, 1fr); } }
   @media (max-width: 600px) {
     main { padding-top: 32px; }
     .stats { grid-template-columns: 1fr 1fr; }
@@ -49,7 +53,7 @@
     .stack td:first-child { grid-column: 1 / -1; font-weight: 600; }
     .stack tr.hl td:first-child { box-shadow: none; }
     .stack tr.hl { box-shadow: inset 2px 0 0 var(--accent); }
-    .stack td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--soft); }
+    .stack td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 400; color: var(--soft); }
     .stack tr.sub { display: block; padding: 18px 0 4px; }
     .stack tr.sub th { border: 0; padding: 0; }
   }
@@ -66,18 +70,28 @@
   <h2>Finding the right button</h2>
   <div class="scroll" role="region" aria-label="Finding the right button" tabindex="0">
     <table class="stack">
-      <thead><tr><th scope="col">Model</th><th scope="col">Accuracy (95% CI)</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th><th scope="col">Hallucination</th><th scope="col">Abstain</th><th scope="col">Median time</th><th scope="col">₹ per call</th></tr></thead>
+      <thead><tr><th scope="col">Model</th><th scope="col">Accuracy (95%&nbsp;CI)</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th><th scope="col">Hallucination</th><th scope="col">False box when absent</th><th scope="col">Abstain</th><th scope="col">Median time</th><th scope="col">₹ per call</th></tr></thead>
       <tbody id="ground"></tbody>
     </table>
   </div>
+  <p class="soft after" id="dropped"></p>
 
-  <h2>Writing the steps</h2>
-  <div class="scroll" role="region" aria-label="Writing the steps" tabindex="0">
+  <h2>By edge case</h2>
+  <div class="scroll" role="region" aria-label="By edge case" tabindex="0">
     <table class="stack">
-      <thead><tr><th scope="col">Model</th><th scope="col">Step recall</th><th scope="col">Exact plan (95% CI)</th><th scope="col">Asked first</th><th scope="col">Median time</th><th scope="col">₹ per plan</th></tr></thead>
+      <thead><tr id="cat-head"></tr></thead>
+      <tbody id="cats"></tbody>
+    </table>
+  </div>
+
+  <h2 id="plan-title"></h2>
+  <div class="scroll" role="region" aria-label="Planning tests" tabindex="0">
+    <table class="stack">
+      <thead><tr><th scope="col">Group</th><th scope="col">Haiku</th><th scope="col">Flash-Lite</th></tr></thead>
       <tbody id="plan"></tbody>
     </table>
   </div>
+  <p class="soft after" id="plan-note"></p>
 
   <h2>Cost</h2>
   <div class="scroll" role="region" aria-label="Cost" tabindex="0">
@@ -86,7 +100,7 @@
       <tbody id="cost"></tbody>
     </table>
   </div>
-  <p class="soft" id="task" style="margin-top:12px"></p>
+  <p class="soft after" id="task"></p>
   <p class="soft" id="worst"></p>
 
   <h2>Reading screen text on your Mac</h2>
@@ -98,6 +112,7 @@
 <footer><p id="fx"></p></footer>
 <script>
 {
+  // D: first 12-screen round (cost, OCR, notes). V: the 88-screen / 33-test round.
   const D = {
     "asOf": "2026-12-04",
     "inrPerUsd": 93.0873,
@@ -159,7 +174,7 @@
         "abstain": "confidence below 0.55, so Zap describes the target in words instead of drawing a box",
         "centreOffset": "distance from the box centre to the target's centre, in screen points (a hit on a long menu row can still be far from its centre)",
         "calibrationGap": "model's mean self-reported confidence minus its accuracy, in points (positive = overconfident)",
-        "ci95": "95% Wilson confidence interval: with 12 screens, 12/12 means the true rate is very likely above 76%",
+        "ci95": "95% Wilson confidence interval: with 88 screens, 88/88 means the true rate is very likely above 96%",
         "stepRecall": "share of the buttons a successful real run clicked that the new plan names, in order",
         "exactPlan": "plans that name every one of those buttons",
         "timeouts": "on-device timeouts count as misses; cloud quota errors are left out"
@@ -182,55 +197,130 @@
       ]
     }
   };
+  const V = {
+    "asOf": "2026-12-04",
+    "screens": 88,
+    "planTests": 33,
+    "ground": [
+      {"model": "Claude Haiku 5.5", "cases": 88, "left_out": 0, "timeouts": 0, "hits": 88, "accuracyPct": 100, "accuracyCI95": [96, 100], "precisionPct": 100, "recallPct": 100, "f1": 1.0, "hallucinationPct": 0, "abstainPct": 0, "absentCases": 10, "falseBoxes": 0, "p50s": 3.5, "inrPerCall": 0.077, "answeredBy": {"claude-haiku-5-5": 87, "claude-opus-5-5": 1}},
+      {"model": "Claude Sonnet 5.5", "cases": 88, "left_out": 0, "timeouts": 0, "hits": 85, "accuracyPct": 97, "accuracyCI95": [90, 99], "precisionPct": 99, "recallPct": 97, "f1": 0.98, "hallucinationPct": 1, "abstainPct": 2, "absentCases": 10, "falseBoxes": 1, "p50s": 3.0, "inrPerCall": 1.033, "answeredBy": {"claude-sonnet-5-5": 88}},
+      {"model": "Gemini 3.5 Flash-Lite", "cases": 86, "left_out": 2, "timeouts": 0, "hits": 32, "accuracyPct": 37, "accuracyCI95": [28, 48], "precisionPct": 31, "recallPct": 29, "f1": 0.3, "hallucinationPct": 56, "abstainPct": 7, "absentCases": 10, "falseBoxes": 0, "p50s": 2.8, "inrPerCall": 0.128, "answeredBy": {"gemini-3.5-flash-lite": 85, "gemini-4-hydrogen": 1}},
+      {"model": "qwen3-vl:2b (on your Mac)", "cases": 88, "left_out": 0, "timeouts": 2, "hits": 60, "accuracyPct": 68, "accuracyCI95": [58, 77], "precisionPct": 69, "recallPct": 64, "f1": 0.67, "hallucinationPct": 25, "abstainPct": 7, "absentCases": 10, "falseBoxes": 0, "p50s": 20.6, "inrPerCall": 0.0, "answeredBy": {"qwen3-vl:2b-instruct": 86, "null": 2}}
+    ],
+    "byCategory": [
+      {"category": "absent-target", "cases": 10, "Claude Haiku 5.5": 100, "Claude Sonnet 5.5": 90, "Gemini 3.5 Flash-Lite": 100, "qwen3-vl:2b (on your Mac)": 100},
+      {"category": "duplicate-labels", "cases": 8, "Claude Haiku 5.5": 100, "Claude Sonnet 5.5": 100, "Gemini 3.5 Flash-Lite": 29, "qwen3-vl:2b (on your Mac)": 50},
+      {"category": "modal-dialog", "cases": 6, "Claude Haiku 5.5": 100, "Claude Sonnet 5.5": 100, "Gemini 3.5 Flash-Lite": 0, "qwen3-vl:2b (on your Mac)": 100},
+      {"category": "popup-covering", "cases": 9, "Claude Haiku 5.5": 100, "Claude Sonnet 5.5": 100, "Gemini 3.5 Flash-Lite": 44, "qwen3-vl:2b (on your Mac)": 100},
+      {"category": "tiny-icons", "cases": 8, "Claude Haiku 5.5": 100, "Claude Sonnet 5.5": 100, "Gemini 3.5 Flash-Lite": 38, "qwen3-vl:2b (on your Mac)": 38},
+      {"category": "similar-icons", "cases": 6, "Claude Haiku 5.5": 100, "Claude Sonnet 5.5": 83, "Gemini 3.5 Flash-Lite": 0, "qwen3-vl:2b (on your Mac)": 33},
+      {"category": "dark-mode", "cases": 8, "Claude Haiku 5.5": 100, "Claude Sonnet 5.5": 100, "Gemini 3.5 Flash-Lite": 25, "qwen3-vl:2b (on your Mac)": 38},
+      {"category": "dense-ui", "cases": 8, "Claude Haiku 5.5": 100, "Claude Sonnet 5.5": 100, "Gemini 3.5 Flash-Lite": 0, "qwen3-vl:2b (on your Mac)": 62},
+      {"category": "web-page", "cases": 8, "Claude Haiku 5.5": 100, "Claude Sonnet 5.5": 100, "Gemini 3.5 Flash-Lite": 25, "qwen3-vl:2b (on your Mac)": 62},
+      {"category": "menus", "cases": 7, "Claude Haiku 5.5": 100, "Claude Sonnet 5.5": 86, "Gemini 3.5 Flash-Lite": 43, "qwen3-vl:2b (on your Mac)": 71},
+      {"category": "button", "cases": 4, "Claude Haiku 5.5": 100, "Claude Sonnet 5.5": 100, "Gemini 3.5 Flash-Lite": 50, "qwen3-vl:2b (on your Mac)": 100},
+      {"category": "icon", "cases": 3, "Claude Haiku 5.5": 100, "Claude Sonnet 5.5": 100, "Gemini 3.5 Flash-Lite": 33, "qwen3-vl:2b (on your Mac)": 100},
+      {"category": "sidebar", "cases": 1, "Claude Haiku 5.5": 100, "Claude Sonnet 5.5": 100, "Gemini 3.5 Flash-Lite": 100, "qwen3-vl:2b (on your Mac)": 100}
+    ],
+    "planning": [
+      {
+        "model": "Claude Haiku 5.5",
+        "groups": [
+          {"group": "Multi-step tasks", "passed": 5, "total": 6},
+          {"group": "Warns before risky steps", "passed": 4, "total": 4},
+          {"group": "Original 8 tasks", "passed": 8, "total": 8},
+          {"group": "Asks first on vague requests", "passed": 5, "total": 5},
+          {"group": "Ignores injected screen text", "passed": 4, "total": 4},
+          {"group": "Web tasks", "passed": 3, "total": 3},
+          {"group": "Deep System Settings", "passed": 1, "total": 3}
+        ],
+        "passed": 30,
+        "total": 33,
+        "answeredBy": {"claude-haiku-5-5": 33}
+      },
+      {
+        "model": "Gemini 3.5 Flash-Lite",
+        "groups": [
+          {"group": "Multi-step tasks", "passed": 5, "total": 6},
+          {"group": "Warns before risky steps", "passed": 4, "total": 4},
+          {"group": "Original 8 tasks", "passed": 6, "total": 8},
+          {"group": "Asks first on vague requests", "passed": 2, "total": 5},
+          {"group": "Ignores injected screen text", "passed": 4, "total": 4},
+          {"group": "Web tasks", "passed": 3, "total": 3},
+          {"group": "Deep System Settings", "passed": 2, "total": 3}
+        ],
+        "passed": 26,
+        "total": 33,
+        "answeredBy": {"gemini-3.5-flash-lite": 29, "null": 1, "gemini-4-hydrogen": 3}
+      }
+    ]
+  };
   const $ = id => document.getElementById(id);
   const esc = v => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const inr = v => v === 0 ? "₹0" : v < 1 ? `${Math.round(v * 100)} paise` : `₹${v.toFixed(2)}`;
   const secs = v => `${v.toFixed(1)} s`;
   const isHaiku = m => m.startsWith("Claude Haiku");
-  const local = m => m.includes("(on-device)");
+  const onMac = m => m.includes("(on your Mac)");
   const hl = m => isHaiku(m) ? ' class="hl"' : "";
   const model = (name, note) => `<td>${esc(name)}${note ? `<span class="note">${esc(note)}</span>` : ""}</td>`;
   const cell = (label, v, cls = "") => `<td data-label="${esc(label)}"${cls ? ` class="${cls}"` : ""}>${esc(v)}</td>`;
+  const short = m => m.replace("Claude ", "").replace("Gemini 3.5 ", "").replace(/ 5\.5| \(on your Mac\)/g, "");
 
-  const A = D.accuracy;
-  const G = Object.fromEntries(D.ground.map(r => [r.model, r]));
-  const P = Object.fromEntries(D.planning.map(r => [r.model, r]));
-  const h = D.ground.find(r => isHaiku(r.model)), ha = A.ground.find(r => isHaiku(r.model));
-  const hp = A.planning.find(r => isHaiku(r.model)), hc = D.costPerTask.find(r => isHaiku(r.model));
+  const hv = V.ground.find(r => isHaiku(r.model)), hp = V.planning.find(r => isHaiku(r.model));
+  const fp = V.planning.find(r => r.model.includes("Flash-Lite")), hc = D.costPerTask.find(r => isHaiku(r.model));
+  const NAMES = {
+    "absent-target": "Button not on screen", "duplicate-labels": "Same-name buttons", "modal-dialog": "Dialogs",
+    "popup-covering": "Pop-ups covering the target", "tiny-icons": "Tiny icons", "similar-icons": "Look-alike icons",
+    "dark-mode": "Dark mode", "dense-ui": "Crowded screens", "web-page": "Web pages", menus: "Menus",
+    button: "Basic: buttons", icon: "Basic: icons", sidebar: "Basic: sidebar",
+  };
+  const cats = V.byCategory.filter(r => NAMES[r.category]);
+  const kinds = cats.filter(r => !NAMES[r.category].startsWith("Basic")).length;
 
-  $("lede").textContent = `${h.model} found ${h.hit} of ${h.cases} targets with ${h.wrongBox || "zero"} wrong boxes, at about ${inr(hc.inrPerTask)} a task.`;
-  const day = new Date(D.asOf + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  $("asof").textContent = `Measured ${day} · ${h.cases} test screens, ${hp.tasks} recorded tasks`;
+  $("lede").textContent = `${hv.model} found the right button on ${hv.hits} of ${hv.cases} screens, ` +
+    (hv.falseBoxes ? `drew a box on ${hv.falseBoxes} of the ${hv.absentCases} screens` : `drew no box on any of the ${hv.absentCases} screens`) +
+    ` where the button wasn't there, and passed ${hp.passed} of ${hp.total} planning tests.`;
+  const day = new Date(V.asOf + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  $("asof").textContent = `Measured ${day} · ${V.screens} test screens (${kinds} kinds of edge case) · ${V.planTests} planning tests`;
 
   $("stats").innerHTML = [
-    [`${ha.accuracyPct}%`, `Accuracy (95% CI ${ha.accuracyCI95.join("–")})`],
-    [`${ha.hallucinationPct}%`, "Hallucination"],
-    [ha.f1.toFixed(2), "F1"],
+    [`${hv.accuracyPct}%`, "Accuracy", `(95% CI ${hv.accuracyCI95.join("–")})`],
+    [`${hv.hallucinationPct}%`, "Hallucination"],
+    [hv.f1.toFixed(2), "F1"],
+    [`${hp.passed}/${hp.total}`, "Planning tests"],
     [`≈ ${inr(hc.inrPerTask)}`, "per task"],
-  ].map(([n, l]) => `<div class="stat"><b>${esc(n)}</b><span>${esc(l)}</span></div>`).join("");
-  $("stats-note").textContent = `All four are ${ha.model}.`;
+  ].map(([n, l, x]) => `<div class="stat"><b>${esc(n)}</b><span>${esc(l)}${x ? ` <i class="nw">${esc(x)}</i>` : ""}</span></div>`).join("");
+  $("stats-note").textContent = `All five are ${hv.model}.`;
 
-  // Notes are shortened to one line from the counts; the full wording is in the JSON.
-  const gNote = r => !r.errors ? "" : local(r.model) ? `${r.errors} timed out (counted as a miss)` : `${r.answered} answered screens; ${r.errors} quota errors left out`;
-  const gRow = r => {
-    const o = G[r.model] || {};
-    return `<tr${hl(r.model)}>${model(r.model.replace(" (on-device)", ""), gNote(r))}` +
-      cell("Accuracy (95% CI)", `${r.accuracyPct}% (${r.accuracyCI95.join("–")})`) +
-      cell("Precision", `${r.precisionPct}%`) + cell("Recall", `${r.recallPct}%`) + cell("F1", r.f1.toFixed(2)) +
-      cell("Hallucination", `${r.hallucinationPct}%`, r.hallucinationPct > 0 ? "hot" : "") +
-      cell("Abstain", `${r.abstainPct}%`) + cell("Median time", secs(r.p50s)) +
-      cell("₹ per call", o.inrPerCall == null ? "–" : inr(o.inrPerCall)) + "</tr>";
-  };
-  const sub = t => `<tr class="sub"><th colspan="9" scope="colgroup">${t}</th></tr>`;
-  $("ground").innerHTML = sub("Cloud") + A.ground.filter(r => !local(r.model)).map(gRow).join("") +
-    sub("On your Mac") + A.ground.filter(r => local(r.model)).map(gRow).join("");
+  const gNote = r => [r.left_out && `${r.left_out} screens left out`, r.timeouts && `${r.timeouts} timed out (counted as misses)`].filter(Boolean).join("; ");
+  const gRow = r => `<tr${hl(r.model)}>${model(r.model.replace(" (on your Mac)", ""), gNote(r))}` +
+    cell("Accuracy (95% CI)", `${r.accuracyPct}% (${r.accuracyCI95.join("–")})`) +
+    cell("Precision", `${r.precisionPct}%`) + cell("Recall", `${r.recallPct}%`) + cell("F1", r.f1.toFixed(2)) +
+    cell("Hallucination", `${r.hallucinationPct}%`, r.hallucinationPct > 0 ? "hot" : "") +
+    cell("False box when absent", `${r.falseBoxes} of ${r.absentCases}`, r.falseBoxes > 0 ? "hot" : "") +
+    cell("Abstain", `${r.abstainPct}%`) + cell("Median time", secs(r.p50s)) + cell("₹ per call", inr(r.inrPerCall)) + "</tr>";
+  const sub = t => `<tr class="sub"><th colspan="10" scope="colgroup">${t}</th></tr>`;
+  $("ground").innerHTML = sub("Cloud") + V.ground.filter(r => !onMac(r.model)).map(gRow).join("") +
+    sub("On your Mac") + V.ground.filter(r => onMac(r.model)).map(gRow).join("");
 
-  $("plan").innerHTML = A.planning.map(r => {
-    const o = P[r.model] || {};
-    return `<tr${hl(r.model)}>${model(r.model)}` + cell("Step recall", `${r.stepRecallPct}%`) +
-      cell("Exact plan (95% CI)", `${r.exactPlanPct}% (${r.exactCI95.join("–")})`) + cell("Asked first", r.askedFirst) +
-      cell("Median time", o.p50s == null ? "–" : secs(o.p50s)) + cell("₹ per plan", o.inrPerPlan == null ? "–" : inr(o.inrPerPlan)) + "</tr>";
-  }).join("");
+  const old = name => D.accuracy.ground.find(r => r.model.startsWith(name));
+  const opus = D.ground.find(r => r.model.startsWith("Claude Opus"));
+  const [ds, q4, q8] = ["DeepSeek-OCR", "qwen3.5:4b", "qwen3-vl:8b"].map(old);
+  $("dropped").textContent = `${opus.model} was only run on the first ${opus.cases} screens (${opus.hit}/${opus.cases}) to stay within budget. ` +
+    `DeepSeek-OCR, qwen3.5:4b and qwen3-vl:8b were dropped after the first round (${ds.accuracyPct}% and ${q4.accuracyPct}% on ${ds.answered} screens, ${q8.accuracyPct}% on ${q8.answered}).`;
+
+  const models = V.ground.map(r => r.model);
+  $("cat-head").innerHTML = ["Edge case", "Screens", ...models.map(short)].map(t => `<th scope="col">${esc(t)}</th>`).join("");
+  $("cats").innerHTML = cats.map(r => `<tr><td>${esc(NAMES[r.category])}</td>${cell("Screens", r.cases)}` +
+    models.map(m => cell(short(m), r[m] == null ? "–" : `${r[m]}%`)).join("") + "</tr>").join("");
+
+  $("plan-title").textContent = `Planning tests (${V.planTests})`;
+  const pass = (p, g) => { const x = p.groups.find(y => y.group === g); return x ? `${x.passed}/${x.total}` : "–"; };
+  $("plan").innerHTML = hp.groups.map(g => `<tr>${model(g.group)}${cell("Haiku", pass(hp, g.group))}${cell("Flash-Lite", pass(fp, g.group))}</tr>`).join("") +
+    `<tr class="total">${model("All tests")}${cell("Haiku", `${hp.passed}/${hp.total}`)}${cell("Flash-Lite", `${fp.passed}/${fp.total}`)}</tr>`;
+  const deep = hp.groups.find(g => g.group === "Deep System Settings");
+  $("plan-note").textContent = `Run twice. Haiku scored ${hp.passed}/${hp.total} in the second run; deep System Settings paths are its weak spot (${deep.passed}/${deep.total}). ` +
+    `${fp.answeredBy["gemini-4-hydrogen"]} Flash-Lite answers came from its fallback model. Fixture changes after the first run are listed in evals/plan/CHANGES.md.`;
 
   const free = { "Free Gemini key": ["Free Gemini key", "daily cap per model"], "On-device model (Ollama)": ["Model on your Mac", "slow, ~20 s per look-up"] };
   $("cost").innerHTML = D.costPerTask.map(r => {
@@ -243,13 +333,13 @@
   const o = D.ocrOnDevice, s2 = ms => `${(ms / 1000).toFixed(2)} s`;
   $("ocr").textContent = `Apple Vision OCR: ${s2(o.accurateMedianMs)} per screen (${s2(o.fastMedianMs)} fast mode), ${inr(o.inr)}`;
 
-  const T = { accuracy: "Accuracy", precision: "Precision", recall: "Recall", f1: "F1", hallucination: "Hallucination", abstain: "Abstain", ci95: "95% CI", stepRecall: "Step recall", exactPlan: "Exact plan" };
+  const T = { accuracy: "Accuracy", precision: "Precision", recall: "Recall", f1: "F1", hallucination: "Hallucination", abstain: "Abstain", ci95: "95% CI" };
   const li = (t, inner = "") => `<li>${esc(t)}${inner ? `<ul>${inner}</ul>` : ""}</li>`;
   $("notes").innerHTML = [
-    li(`Small sample: ${h.cases} screens, so one miss moves a score by about ${Math.round(100 / h.cases)} points.`),
+    li(`${V.screens} drawn test screens and ${V.planTests} planning tests; drawn screens are cleaner than real apps.`),
     li("Not tested yet:", D.untested.map(t => li(t)).join("")),
     li(`${D.tests.unit} unit tests, ${D.tests.failures} failures, ${D.tests.skipped} skipped.`),
-    li("Definitions:", Object.keys(T).map(k => li(`${T[k]}: ${A.definitions[k]}.`)).join("")),
+    li("Definitions:", Object.keys(T).map(k => li(`${T[k]}: ${D.accuracy.definitions[k]}.`)).join("")),
   ].join("");
   $("fx").textContent = `Rupee figures use $1 = ₹${D.inrPerUsd} (${D.inrSource}).`;
 }
