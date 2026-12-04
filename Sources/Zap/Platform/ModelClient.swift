@@ -226,7 +226,8 @@ enum ModelClient {
                     throw error
                 } catch let error where Task.isCancelled || (error as? URLError)?.code == .cancelled {
                     throw error   // the user stopped: handing over would bill another model
-                } catch let error as URLError where !provider.needsAPIKey {
+                } catch let error as URLError where !provider.needsAPIKey && error.code != .timedOut {
+                    // A timeout means the local server answered too slowly, not that it is down.
                     lastError = ZapError("Zap couldn't reach \(provider.displayName) at \(url.host ?? url.absoluteString). Is it running? (\(error.localizedDescription))")
                     break
                 } catch {
