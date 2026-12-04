@@ -14,6 +14,9 @@ struct ZapApplication: App {
             Divider()
             Button("Settings…") { SettingsWindow.show() }
                 .keyboardShortcut(",", modifiers: .command)
+            Button("Check for Updates…") { appDelegate.updater?.checkForUpdates(nil) }
+                .disabled(appDelegate.updater == nil)
+                .help(appDelegate.updater == nil ? "This build has no update feed; download new versions from the website." : "")
             Divider()
             Button("Quit Zap") { NSApp.terminate(nil) }
                 .keyboardShortcut("q", modifiers: .command)

@@ -1,9 +1,17 @@
 import AppKit
 import MetricKit
+import Sparkle
 import Speech
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, MXMetricManagerSubscriber {
+    /// Sparkle, created at launch only when the build carries a feed and its key (scripts/build-app.sh); nil = updates off.
+    let updater: SPUStandardUpdaterController? = {
+        let info = Bundle.main.infoDictionary ?? [:]
+        guard info["SUFeedURL"] != nil, info["SUPublicEDKey"] != nil else { return nil }
+        return SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    }()
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
     }
